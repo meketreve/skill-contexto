@@ -9,7 +9,7 @@ itens 8 e 9: as tools do plugin estão **quebradas** nessa máquina e o `--check
 acusa 8 links podres que existem.
 
 Cada item traz o sintoma observado, o ponto exato no script e uma proposta. Os
-itens 1, 2 e 5 são baratos e sem falso positivo; 3, 4, 6 e 9 mexem no `--check`
+itens 1, 2, 5 e 10 são baratos e sem falso positivo; 3, 4, 6 e 9 mexem no `--check`
 e pedem teste em alguns projetos antes de virar padrão; 8 é o único que impede
 o plugin inteiro de funcionar sob Bun.
 
@@ -228,20 +228,74 @@ onde o arquivo citado morreu de verdade, continua acusando.
 
 ---
 
+## 10. `checked:` duplicado no frontmatter quando o campo não existia
+
+**Sintoma (01/12, `meketreve-cortes`).** Depois do primeiro `--check` que passa, os quatro
+arquivos de contexto ficam com **duas** linhas `checked:`:
+
+```yaml
+---
+updated: 2026-11-30
+checked: 2026-12-01
+tier: 2
+checked: 2026-12-01
+---
+```
+
+O `git diff` das quatro virou ruído: só a data mudou, mas em duas linhas. O campo em si é
+intencional (`init.sh:1349` carimba depois de um check limpo); o bug é duplicar quando ele
+**ainda não existe**.
+
+**Onde.** `scripts/init.sh:287-289`:
+
+```sh
+if ! grep -q '^checked:' "$f"; then
+  sed -e "/^updated: /a checked: $TODAY" -e "/^tier: /a checked: $TODAY" "$f" > "$tmp"
+fi
+```
+
+As duas expressões `a` disparam quando o arquivo tem `updated:` **e** `tier:` (o caso
+normal), então a linha é inserida duas vezes. Reprodução isolada:
+
+```powershell
+$t = "$env:TEMP\ctx-fm-test.md"
+"---`nupdated: 2026-01-01`ntier: 2`n---`n" | Set-Content -Encoding utf8 $t
+& "C:\Program Files\Git\usr\bin\sed.exe" -e "/^updated: /a checked: 2026-12-01" -e "/^tier: /a checked: 2026-12-01" $t
+# -> updated, checked, tier, checked  (dois checked)
+```
+
+**Proposta.** Escolher **um** âncora:
+
+```sh
+if ! grep -q '^checked:' "$f"; then
+  if grep -q '^updated: ' "$f"; then a='/^updated: /'
+  else a='/^tier: /'
+  fi
+  sed "${a}a checked: $TODAY" "$f" > "$tmp"
+fi
+```
+
+**Aceite.** Projeto com `updated:`+`tier:` e sem `checked:`: um `--check` limpo deixa
+**uma** linha; um segundo `--check` reescreve a data sem duplicar. Projeto sem `updated:`
+recebe a linha depois de `tier:`.
+
+---
+
 ## Ordem de execução sugerida
 
 1. **Item 8** (plugin não roda sob Bun — bloqueia `contexto_health`/`check`/`status`; corrigir primeiro).
-2. **Item 2** (1 regex, zero risco).
-3. **Item 7** (texto, zero risco).
-4. **Item 1** (10 linhas, testável com `--todo` em projeto tier 2).
-5. **Item 6** (`--dry-run`, dá rede de segurança para os seguintes).
-6. **Item 9** (resolve o falso positivo dos basenames; o `--check` vira confiável).
-7. **Itens 3 e 5** (`--check`, warn-only; rodar em 3-4 projetos antes).
-8. **Item 4** (o mais sujeito a falso positivo; deixar por último).
+2. **Item 10** (2 linhas no `stamp_checked`, mata o ruído de diff nos quatro arquivos).
+3. **Item 2** (1 regex, zero risco).
+4. **Item 7** (texto, zero risco).
+5. **Item 1** (10 linhas, testável com `--todo` em projeto tier 2).
+6. **Item 6** (`--dry-run`, dá rede de segurança para os seguintes).
+7. **Item 9** (resolve o falso positivo dos basenames; o `--check` vira confiável).
+8. **Itens 3 e 5** (`--check`, warn-only; rodar em 3-4 projetos antes).
+9. **Item 4** (o mais sujeito a falso positivo; deixar por último).
 
 ## O que NÃO mexer (funciona bem)
 
-- `--check` read-only com exit 1 e "nothing was written".
+- `--check` não escreve conteúdo (só carimba `checked:` no frontmatter), exit 1 em erro.
 - Split script/modelo: o script nunca escreve seção manual.
 - `[✗]` vitalício — é o que impede a próxima sessão de repetir o erro.
 - `memory/` frio com ponteiros (teto de 15 linhas) e `index.sh` por termo.
