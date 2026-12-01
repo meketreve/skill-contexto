@@ -1,13 +1,17 @@
 # Melhorias sugeridas na skill `contexto`
 
-Notas de uma sessão real (21/11/2026, projeto `bot-levelingidle2d`) onde a skill
-foi usada de ponta a ponta: criou-se o contexto, rodou-se `--check` várias
+Notas de duas sessões reais. A primeira (21/11/2026, projeto `bot-levelingidle2d`)
+usou a skill de ponta a ponta: criou-se o contexto, rodou-se `--check` várias
 vezes, precisou-se de `--todo` e de `--opencode` no meio da sessão, e o TODO
-acabou sendo criado **meses depois** do primeiro bootstrap.
+acabou sendo criado **meses depois** do primeiro bootstrap. A segunda
+(01/12/2026, projeto `meketreve-cortes`, OpenCode 2.3.2 no Windows) produziu os
+itens 8 e 9: as tools do plugin estão **quebradas** nessa máquina e o `--check`
+acusa 8 links podres que existem.
 
 Cada item traz o sintoma observado, o ponto exato no script e uma proposta. Os
-itens 1, 2 e 5 são baratos e sem falso positivo; 3, 4 e 6 mexem no `--check` e
-pedem teste em alguns projetos antes de virar padrão.
+itens 1, 2 e 5 são baratos e sem falso positivo; 3, 4, 6 e 9 mexem no `--check`
+e pedem teste em alguns projetos antes de virar padrão; 8 é o único que impede
+o plugin inteiro de funcionar sob Bun.
 
 ---
 
@@ -146,14 +150,94 @@ apareceu quando o usuário perguntou "por que não tem TODO?".
 
 ---
 
+## 8. Plugin OpenCode: `process.execPath` roda o próprio `opencode`, não o Node
+
+**Sintoma (01/12, projeto `meketreve-cortes`, OpenCode 2.3.2, Windows).** As tools
+`contexto_health`, `contexto_check` e `contexto_status` falham com a **ajuda da CLI do
+OpenCode** em vez do relatório:
+
+```text
+ERRORS
+  Unrecognized flag: --dir in command opencode
+  Unrecognized flag: --quiet in command opencode
+  Unrecognized flag: --check in command opencode
+  Unrecognized flag: --json in command opencode
+```
+
+**Onde.** `plugins/opencode/index.ts:95-105` (`makeRunner`). Com o launcher presente:
+
+```ts
+const [command, argv] = hasLauncher
+  ? [process.execPath, [launcher, script, ...args]]
+  : [join(scripts, script), args]
+```
+
+O plugin roda **dentro do binário do OpenCode** (Bun embutido), então `process.execPath`
+é `...\opencode\bin\opencode.exe`, não `node.exe`. O comando vira
+`opencode.exe ctx.mjs init.sh --check --json --dir ...` e a CLI rejeita as flags.
+
+**Reprodução exata (sem o plugin):**
+
+```powershell
+& "$env:LOCALAPPDATA\opencode\bin\opencode.exe" "$env:USERPROFILE\.config\opencode\skills\contexto\scripts\win\ctx.mjs" init.sh --check --json --dir "D:\repos\meketreve-cortes"
+# -> imprime a ajuda da CLI, com "Unrecognized flag: --dir"
+```
+
+**Proposta.** Não confiar em `process.execPath`. Resolver o runtime em ordem:
+`process.env.CONTEXTO_NODE` → `node` no PATH (`where.exe node`) → `bun` no PATH →
+só então `process.execPath`, e nesse último caso recusar quando o basename for
+`opencode`/`opencode.exe` (mensagem: "defina CONTEXTO_NODE"). Alternativa: rodar o
+launcher com `cmd /c` quando o PATH tiver `node`, que é o caso desta máquina.
+
+**Aceite.** Num OpenCode 2.3.2 no Windows, `contexto_health` devolve uma linha
+`check: ok (N warnings)` ou `check: N problem(s)`, nunca a ajuda da CLI. Teste de
+regressão: `process.versions.bun` definido + `process.execPath` terminando em
+`opencode.exe` → o runner escolhe `node` do PATH.
+
+---
+
+## 9. `--check` acusa link podre para arquivo que existe em subpasta (falso positivo)
+
+**Sintoma (01/12, `meketreve-cortes`).** `--check` sai `ok (8 warnings)`, mas os 8 são
+falsos:
+
+```text
+MAP.md cites transcricao.json, which does not exist — stale link?
+MAP.md cites plano.json ... STATUS.md cites plano.json ...
+MAP.md cites enquadramento.py ... render.py ... textos.py ... textos.md ...
+```
+
+Todos existem: `cortes/render.py`, `cortes/enquadramento.py`, `cortes/textos.py`,
+`saida/<slug>/plano.json`, `saida/<slug>/transcricao.json`, `saida/<slug>/textos.md`.
+
+A prosa cita o **basename** (é assim que se fala do arquivo no contexto); o check
+resolve o caminho relativo a `.claude/context/` e não acha. Resultado: 8 avisos que
+treinam o usuário a ignorar o check.
+
+**Proposta.** Antes de acusar, resolver em três passos:
+
+1. relativo à raiz do repo (`git rev-parse --show-toplevel`);
+2. relativo ao diretório do arquivo que cita;
+3. busca por basename entre os arquivos rastreados (`git ls-files '*/<nome>'`).
+
+Só vira warning se os três falharem. Quando achar em subpasta, opcionalmente sugerir
+o caminho completo na mensagem (`render.py -> cortes/render.py`).
+
+**Aceite.** No `meketreve-cortes`, `--check` sai com 0 warnings de link; num projeto
+onde o arquivo citado morreu de verdade, continua acusando.
+
+---
+
 ## Ordem de execução sugerida
 
-1. **Item 2** (1 regex, zero risco).
-2. **Item 7** (texto, zero risco).
-3. **Item 1** (10 linhas, testável com `--todo` em projeto tier 2).
-4. **Item 6** (`--dry-run`, dá rede de segurança para os seguintes).
-5. **Itens 3 e 5** (`--check`, warn-only; rodar em 3-4 projetos antes).
-6. **Item 4** (o mais sujeito a falso positivo; deixar por último).
+1. **Item 8** (plugin não roda sob Bun — bloqueia `contexto_health`/`check`/`status`; corrigir primeiro).
+2. **Item 2** (1 regex, zero risco).
+3. **Item 7** (texto, zero risco).
+4. **Item 1** (10 linhas, testável com `--todo` em projeto tier 2).
+5. **Item 6** (`--dry-run`, dá rede de segurança para os seguintes).
+6. **Item 9** (resolve o falso positivo dos basenames; o `--check` vira confiável).
+7. **Itens 3 e 5** (`--check`, warn-only; rodar em 3-4 projetos antes).
+8. **Item 4** (o mais sujeito a falso positivo; deixar por último).
 
 ## O que NÃO mexer (funciona bem)
 
