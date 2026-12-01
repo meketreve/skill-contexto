@@ -30,7 +30,7 @@ import { execFile } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { appendFile } from "node:fs/promises"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { Plugin } from "@opencode/plugin"
@@ -92,14 +92,42 @@ type Runner = {
   raw: (script: string, args: string[]) => Promise<RunResult>
 }
 
+/**
+ * A real node, never the host binary: inside the OpenCode runtime `process.execPath` is the
+ * opencode executable, and handing it the launcher makes its CLI reject the script's flags.
+ * Order: CONTEXTO_NODE, then `process.execPath` only when it is node, then `node` on PATH.
+ * Returns undefined when there is none, and the caller degrades instead of running opencode.
+ */
+function resolveNode(): string | undefined {
+  const override = process.env.CONTEXTO_NODE?.trim()
+  if (override && existsSync(override)) return override
+  if (/^node(\.exe)?$/i.test(basename(process.execPath))) return process.execPath
+  const dirs = (process.env.PATH ?? "")
+    .split(process.platform === "win32" ? ";" : ":")
+    .map((dir) => dir.replace(/^"|"$/g, "").trim())
+    .filter(Boolean)
+  const names = process.platform === "win32" ? ["node.exe", "node"] : ["node"]
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = join(dir, name)
+      if (existsSync(candidate)) return candidate
+    }
+  }
+  return undefined
+}
+
+const NO_NODE = "contexto: node não encontrado — defina CONTEXTO_NODE ou instale o Node.js no PATH"
+
 function makeRunner(scripts: string): Runner {
   const launcher = join(scripts, "win", "ctx.mjs")
   const hasLauncher = existsSync(launcher)
+  const node = hasLauncher ? resolveNode() : undefined
   // A cold WSL VM takes seconds; the script itself is fast once the VM is up.
   const timeout = process.platform === "win32" ? 20_000 : 3_000
   const raw = async (script: string, args: string[]): Promise<RunResult> => {
+    if (hasLauncher && !node) return { stdout: "", stderr: NO_NODE, code: 127 }
     const [command, argv] = hasLauncher
-      ? [process.execPath, [launcher, script, ...args]]
+      ? [node as string, [launcher, script, ...args]]
       : [join(scripts, script), args]
     try {
       const { stdout, stderr } = await run(command, argv, { timeout, encoding: "utf8", windowsHide: true })
