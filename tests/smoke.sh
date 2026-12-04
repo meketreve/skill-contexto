@@ -318,6 +318,38 @@ test_improvements() {
   test "$(printf '%s\n' "$out" | grep -c 'would update: MAP.md (tier 2 → 3)' || true)" = 1
 }
 
+test_gc() {
+  _ensure_smoke_en
+  D=/tmp/smoke-gc; rm -rf $D
+  ./scripts/init.sh --tier 2 --lang en --yes --dir $D >/dev/null
+  L=$D/.claude/context/LEARNINGS.md
+  M=$D/.claude/context/memory
+  { awk '/^---$/{c++; print; if(c==2) exit; next} c==1{print}' "$L"
+    for i in 01 02 03 04 05 06 07 08 09 10; do printf -- '- [2026-01-%s] [big] big fact %s — consequence\n' "$i" "$i"; done
+    printf -- '- [2026-03-01] [net] [✓] heartbeat works — keep\n- [2026-03-01] [net] [✓] heartbeat works — keep\n'
+    printf -- '- [2020-01-01] [old] [↻ 2020-02-01] replaced thing — superseded\n'
+    printf -- '- [2020-01-01] [old] [✗] failed attempt — why it failed\n'
+    printf -- '- [2026-12-03] [new] [✓] yesterday fact — still fresh\n'
+  } >> "$L"
+  before=$(cksum < "$L")
+  # --gc --dry-run is the only --dry-run allowed with --gc: lists, writes nothing
+  ./scripts/init.sh --gc --dry-run --dir $D | grep -q 'would promote: big (10 entries)'
+  ./scripts/init.sh --gc --dry-run --dir $D | grep -q 'would dedup 1 lines'
+  test "$before" = "$(cksum < "$L")"
+  ! ./scripts/init.sh --gc --check --dir $D >/dev/null 2>&1          # gc runs alone
+  ./scripts/init.sh --gc --dir $D | grep -q 'promoted \[big\] → memory/big.md (10 entries)'
+  ./scripts/init.sh --gc --dir $D | grep -q 'archived 1 \[↻\] entries'
+  test -f "$M/big.md" && test "$(grep -c '\[big\]' "$M/big.md")" = 10
+  grep -qF '→ memory/big.md — 10 entries' "$L"
+  test "$(grep -c 'heartbeat works' "$L")" = 1                       # dedup, first kept
+  grep -q 'replaced thing' "$M/archived.md" && ! grep -q 'replaced thing' "$L"
+  grep -q '\[✗\] failed attempt' "$L" && grep -q '\[✓\] yesterday fact' "$L"  # ✓/✗ never aged out
+  test -f "$L.bak-gc"
+  ./scripts/init.sh --gc --dir $D | grep -q 'nothing to do'          # idempotent
+  ./scripts/init.sh --check --tier 2 --lang en --dir $D              # --check still passes
+  CONTEXTO_SKILL_DIR="$PWD" ./scripts/contexto gc --dir $D | grep -q 'nothing to do'
+}
+
 test_opencode_carrier() {
   # opencode V2 ignores CLAUDE.md: the carrier is `instructions` or the AGENTS bundle.
   D=/tmp/smoke-oc; rm -rf $D; mkdir -p $D/.opencode
@@ -407,6 +439,35 @@ test_index_sh() {
   test "$(./scripts/index.sh --dir /tmp/smoke-en -x | grep -c 2026-08)" = 1
 }
 
+test_index_filters() {
+  _ensure_smoke_en
+  L=/tmp/smoke-en/.claude/context/LEARNINGS.md
+  printf -- '- [2020-01-05] [decisão] old note about src/net.ts — consequence A\n' >> "$L"
+  # --tag: accent + case fold, exact match (not substring)
+  ./scripts/index.sh --dir /tmp/smoke-en --tag decisao | grep -c 2020-01-05
+  ./scripts/index.sh --dir /tmp/smoke-en --tag NET -n 0 | grep -c 'net'
+  ! ./scripts/index.sh --dir /tmp/smoke-en --tag net -n 0 | grep -c 2020-01-05
+  # --since: lexical ISO compare, entries without date are excluded
+  ./scripts/index.sh --dir /tmp/smoke-en --since 2026-01-01 | grep -c 2026-08-2
+  ! ./scripts/index.sh --dir /tmp/smoke-en --since 2026-01-01 | grep -c 2020-01-05
+  # --file: cited path in the entry text
+  ./scripts/index.sh --dir /tmp/smoke-en --file 'src/net' | grep -c 2020-01-05
+  # combined: filter -> -x -> cap
+  ./scripts/index.sh --dir /tmp/smoke-en --tag net --since 2026-01-01 -x | grep -c 'on close'
+  ! ./scripts/index.sh --dir /tmp/smoke-en --tag net --since 2026-01-01 -x | grep -c heartbeat
+  ./scripts/index.sh --dir /tmp/smoke-en --since 2026-08-01 -n 1 | wc -l | grep -qx 1
+  # --stats: text report + single JSON object (all keys present, python-validated)
+  ./scripts/index.sh --dir /tmp/smoke-en --stats | grep -c 'stats: files='
+  ./scripts/index.sh --dir /tmp/smoke-en --stats | grep -c 'stats: budget: LEARNINGS.md'
+  ./scripts/index.sh --dir /tmp/smoke-en --stats | grep -c 'MAP.md n/a (not scanned)'
+  ./scripts/index.sh --dir /tmp/smoke-en --stats --json | tail -1 \
+    | python3 -c 'import json,sys; d=json.load(sys.stdin); assert all(k in d for k in ("files","entries","verdicts","tags","oldest","budget"))'
+  # flag validation: missing arg / bad date -> usage + exit 1
+  ( ./scripts/index.sh --dir /tmp/smoke-en --tag 2>/dev/null; test $? = 1 )
+  ( ./scripts/index.sh --dir /tmp/smoke-en --file 2>/dev/null; test $? = 1 )
+  ( ./scripts/index.sh --dir /tmp/smoke-en --since 2026-1-01 2>/dev/null; test $? = 1 )
+}
+
 test_memory() {
   M=/tmp/smoke-mem; rm -rf $M
   ./scripts/init.sh --tier 2 --lang en --yes --dir $M >/dev/null
@@ -475,6 +536,7 @@ test_hook_sh() {
 }
 
 test_install_matrix() {
+  mkdir -p /tmp/smoke-proj   # own isolation: the group must not depend on smoke_tiers
   ./scripts/install.sh --list
   ./scripts/install.sh --only claude --copy --force --uninstall || true
   cd /tmp/smoke-proj && "$REPO/scripts/install.sh" --only claude,opencode,agents --project
@@ -496,6 +558,36 @@ test_install_matrix() {
   cd /tmp/smoke-proj && "$REPO/scripts/install.sh" --only agents --project
   test -d /tmp/smoke-proj/.agents/skills/contexto
   test ! -e /tmp/smoke-proj/.claude/skills/contexto
+}
+
+# The --copy install must be self-contained: init.sh sources scripts/lib/*.sh
+# relative to its own location, so a partial copy (no lib/) would break at
+# runtime with nothing testing it. This group installs into a throwaway HOME,
+# runs init and --check from the COPY, and exercises the contexto launcher's
+# SKILL_DIR resolution from the copy too.
+test_installed_copy() {
+  H=/tmp/inst-home
+  P=/tmp/inst-proj
+  rm -rf $H $P
+  mkdir -p $H
+  # HOME is passed on the command line so every install.sh subprocess sees it;
+  # agents is the zero-cost target and this is a global (non-project) copy.
+  HOME=$H ./scripts/install.sh --only agents --copy --force
+  C=$H/.agents/skills/contexto
+  test -d $C/scripts/lib                       # the copy carries scripts/lib
+  test -f $C/SKILL.md
+  bash $C/scripts/init.sh --tier 2 --lang en --yes --dir $P >/dev/null
+  test -f $P/.claude/context/MAP.md
+  test -f $P/.claude/context/STATUS.md
+  test -f $P/.claude/context/LEARNINGS.md
+  # a fresh scaffold stamps `updated:` with today, so --check passes as-is
+  bash $C/scripts/init.sh --check --tier 2 --lang en --dir $P   # exit 0
+  # the launcher resolves SKILL_DIR from the copy: version comes from the
+  # copied SKILL.md, and index runs against the scaffold without path errors
+  v="$(HOME=$H bash $C/scripts/contexto version)"
+  test -n "$v" && test "$v" != "unknown"
+  HOME=$H bash $C/scripts/contexto index --dir $P heartbeat 2>/dev/null
+  rm -rf $H $P
 }
 
 test_cli_promote() {
@@ -564,7 +656,7 @@ test_plugin_typecheck() {
 }
 
 # --- runner -----------------------------------------------------------------
-ALL="syntax launcher shellcheck exec_bit sync_checks budgets smoke_tiers idempotency inbox guards improvements opencode_carrier index_flag index_sh memory hooks hook_sh install_matrix cli_promote plugin_typecheck"
+ALL="syntax launcher shellcheck exec_bit sync_checks budgets smoke_tiers idempotency inbox guards improvements gc opencode_carrier index_flag index_sh index_filters memory hooks hook_sh install_matrix installed_copy cli_promote plugin_typecheck"
 
 if [ "${1:-}" = "--list" ]; then
   echo "$ALL" | tr ' ' '\n'
