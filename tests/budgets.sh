@@ -3,7 +3,7 @@
 # The ceilings (60/60/100/15) live in several places that must never drift apart:
 #   1. scripts/init.sh              — --check and --status counting, merge hint, pointer budget
 #   2. plugins/opencode/index.ts    — BUDGET constant
-#   3. SKILL.md §5 and reference/budgets.md — the numbers in prose
+#   3. SKILL.md §4 and reference/budgets.md — the numbers in prose
 # This test extracts each and compares. Any divergence (or any source whose
 # format changed so the extraction finds nothing) FAILS loudly with exit 1 —
 # no SKIP: the whole point is that nobody changes one side without the other.
@@ -76,7 +76,7 @@ doc_budgets_md() { # file column-name; prints the number from the table row
   printf '%s' "$v"
 }
 
-# SKILL.md §5 prose: "--check ... manual-part budget (60/60/60/100 outside auto
+# SKILL.md §4 prose: "manual-part budget (60/60/60/100 outside auto
 # blocks, and 15 for the LEARNINGS.md memory pointer list)".
 skill_quartet() {
   local v
@@ -88,7 +88,7 @@ skill_quartet() {
 
 skill_pointers() {
   local v
-  v="$(grep -oE 'own [0-9]+-line budget' "$REPO/SKILL.md" \
+  v="$(grep -oE 'and 15 for the [`]LEARNINGS[.]md[`]? memory pointer list' "$REPO/SKILL.md" \
     | grep -oE '[0-9]+' | head -n 1 || true)"
   [ -n "$v" ] || { echo "FORMAT-CHANGED"; return; }
   printf '%s' "$v"
@@ -154,18 +154,18 @@ test_budgets() {
   require_num "budgets.md pointers" "$d_ptr" "reference/budgets.md (Memory pointer list)" \
     && check_pair "budgets.md pointers" "$ip" "$d_ptr" "reference/budgets.md"
 
-  # SKILL.md §5 prose.
+  # SKILL.md §4 prose.
   local sq sp
   sq="$(skill_quartet)"
-  require_num "SKILL.md quartet" "$sq" "SKILL.md §5 ('60/60/60/100 outside auto blocks')"
+  require_num "SKILL.md quartet" "$sq" "SKILL.md §4 ('60/60/60/100 outside auto blocks')"
   if [ "$sq" = "60 60 60 100" ]; then
     check_pair "SKILL.md LEARNINGS" "$il" "100" "SKILL.md §5"
   else
     fail "SKILL.md §5 quartet '$sq' is not the expected 60 60 60 100 shape"
   fi
   sp="$(skill_pointers)"
-  require_num "SKILL.md pointers" "$sp" "SKILL.md §5 (memory pointer list)" \
-    && check_pair "SKILL.md pointers" "$ip" "$sp" "SKILL.md §5"
+  require_num "SKILL.md pointers" "$sp" "SKILL.md §4 (memory pointer list)" \
+    && check_pair "SKILL.md pointers" "$ip" "$sp" "SKILL.md §4"
 
   if [ "$FAILS" -eq 0 ]; then
     echo "PASS: budgets in sync (map=$ims status=$ims todo=$ims learnings=$il pointers=$ip)"

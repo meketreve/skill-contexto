@@ -1,4 +1,4 @@
-# Budget reference (detail from SKILL.md §5)
+# Budget reference (detail from SKILL.md §4)
 
 This file contains the full budget documentation moved from SKILL.md.
 

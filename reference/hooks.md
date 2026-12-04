@@ -1,4 +1,4 @@
-# Hooks reference (detail from SKILL.md §6)
+# Hooks reference (detail from SKILL.md §5)
 
 This file contains the full hook documentation moved from SKILL.md to keep the skill file focused on the core contract.
 
