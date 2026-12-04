@@ -386,3 +386,51 @@ só se o uso multi-harness justificar.
 - Suite consolidada (fases 2+3+4): 9/9 pass no WSL (corrida 60×60, inbox 30 appends paralelos,
   merge contagem, brief, fold, check read-only). Não verificado localmente: passo `ctx.mjs` do CI
   (node ausente no WSL) e ShellCheck (fica para o CI GitHub).
+
+### Aplicado (04/12/2026, 3ª rodada) — plano "plano-melhorias" P0/P1/P2
+
+Base: `C:\Users\leont\Downloads\skill-contexto-plano-melhorias.md` (análise sobre `b77a722`).
+
+- [✓] **P0.1** basename genérico: `check_prose_paths` (agora `scripts/lib/check.sh`) resolve em 3
+  passos (raiz → dir citante → `git ls-files`/find com prune); genéricos (`index.*`, `README.*`,
+  `package.json`...) são pulados; staleness mantida só para caminhos resolvidos literalmente.
+  Falso positivo do tipo `cortes/render.py` citado como `render.py` não existe mais.
+- [✓] **P0.3** SubagentStop: lembrete dispara SEMPRE (sem depender do marker do PreToolUse);
+  once-only via `.reminded`. Assertion do CI invertida (`a3` agora espera o lembrete).
+- [✓] **P0.4** `scripts/contexto` oficializado: `promote` real (learnings/memory/bugs com fallback
+  tier<3, verdict validado), `SKILL_DIR` resolve os locais de instalação (`~/.config/opencode/skills/
+  contexto` etc.), launcher só com node presente. 12/12 no WSL.
+- [✓] **P0.5** plugin: `runner.ts` (`pickRunner` pura), `package.json`/`tsconfig.json`/`types.d.ts`
+  (declaração ambient do `@opencode/plugin`), `runner.test.mjs` 7/7, CI com node 22 (strip-types).
+  `tsc --noEmit` não rodado localmente — fica para o CI; se falhar, ajustar `types.d.ts`.
+- [✓] **P1.1** testes fora do YAML: `tests/smoke.sh` com 20 grupos selecionáveis (runner com
+  `--list`), nada perdido do YAML antigo; job `macos-latest` adicionado; `tests/budgets.sh` novo.
+  Aviso: helpers BSD/macos verificados por raciocínio, o job macos é o primeiro teste real.
+- [✓] **P1.2** split: `scripts/lib/check.sh` (26,5 KB) + `scripts/lib/opencode.sh` (6,8 KB),
+  source incondicional; init.sh 74,7 KB → 43 KB. Sem dependência circular real; `check_format`
+  movida apesar do uso no path normal (source resolve).
+- [✓] **P1.3** budgets: `tests/budgets.sh` sincroniza init.sh+lib/check.sh, plugin BUDGET,
+  SKILL.md §5 e reference/budgets.md; falha ruidosa se qualquer formato mudar.
+  (Consertado pelo pai após o split: grep tem de incluir `scripts/lib/check.sh`.)
+- [✓] **P1.5** `updated:` só re-carimba quando o corpo manual muda (cksum fora de frontmatter e
+  auto-blocks; estado em `${TMPDIR}/contexto-updated-hash-<projeto>`); `checked:` segue diário.
+- [✓] **P2.1** tier: `pnpm-workspace.yaml`, `nx.json`, `turbo.json`, `[tool.uv.workspace]` → tier 3;
+  pyproject normal → 2. Bônus: `--migrate` não duplica mais `## Comandos`.
+- [✓] **P2.2** raiz limpa: `handoff.md` → `docs/handoff-2026-11-17.md` (arquivado com nota),
+  `NOTAS-melhorias.md` → `docs/`. Zero referências quebradas.
+- [✓] **P2.4** README documenta python3 para `--opencode` e o fallback `--bundle`.
+- [✗] **find sem prune** no passo 3 do basename devolve `.` e resolve qualquer nome — podar
+  `-name .git -prune`/`-type f` ANTES do `-print`.
+- [✗] **greps com input** precisam `-e`/`--` e **apóstrofo em comentário dentro de `awk '...'`**
+  fecha o string — reler as lições da 2ª rodada (P1.4); ambas re-mordem quem esquece.
+- [✗] **colisão de lote paralelo**: o teste de budgets grepa `scripts/init.sh` e o split moveu os
+  cases para `lib/` — teste quebrou ruidosamente (correto, era o objetivo) e foi consertado para
+  incluir os libs. Lição: teste de sincronia precisa seguir a estrutura do código que inspeciona.
+- [✗] **SC2034 pré-existente** (`carrier_ok`, depois da split em `lib/check.sh:468`): variável morta
+  removida; `MIGRATE`/`WANT_OPENCODE` são falsos positivos (consumidos pelos libs) — diretiva com
+  comentário em vez de "correção".
+- [✗] **estado do hash por basename** pode colidir entre projetos homônimos em paths diferentes —
+  aceito: só re-carimba uma vez a mais, mesmo nível de robustez do resto do scaffold.
+- Suite final: **21 PASS / 0 FAIL** no WSL (SKIPs: node, npm, shellcheck — CI roda de verdade).
+- Pendente do plano: **P2.3** (SKILL.md enxuto) e **tag `v1.5.0`** (feita nesta rodada pelo pai,
+  após commit) — `handoff.md` e `NOTAS-melhorias.md` movidos para `docs/`.

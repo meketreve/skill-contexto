@@ -53,7 +53,7 @@ node "$HOME\.config\opencode\skills\contexto\scripts\win\ctx.mjs" index.sh --dir
 | opencode | `~/.config/opencode/skills/contexto` | `/context` + `/contexto` (`commands/context.md`, `commands/contexto.md` — aliases) | also installs `~/.config/opencode/plugins/contexto` (recall + compaction) and auto-loads `~/.claude/skills`/`~/.agents/skills`; restart opencode after install; installed only if detected |
 | Other Agent Skills harnesses | `~/.agents/skills/contexto` | — | any harness that discovers `SKILL.md` (see `install.sh --list`) |
 
-**Loading the context in each harness.** Claude Code expands `@path` imports in `CLAUDE.md`, so the default scaffold is enough. DSH does *not* interpret `@path` — it loads `AGENTS.md`/`CLAUDE.md` from the project root literally — so run `init.sh --bundle` to mirror the same files, verbatim, into a script-owned block in `AGENTS.md`. **opencode V2 ignores `CLAUDE.md`** (tested on v2.3.0: a marker there was invisible), so it needs its own carrier — `--bundle` (the `AGENTS.md` block it already reads) or `--opencode` (writes the `instructions` array of `opencode.json`, opt-in, timestamped backup, JSONC comments preserved). `--check` fails when the project shows opencode usage and neither carrier is present or complete. Pick one: `--bundle` and `--opencode` together duplicate the same files in the prompt, and `--check` now warns about it.
+**Loading the context in each harness.** Claude Code expands `@path` imports in `CLAUDE.md`, so the default scaffold is enough. DSH does *not* interpret `@path` — it loads `AGENTS.md`/`CLAUDE.md` from the project root literally — so run `init.sh --bundle` to mirror the same files, verbatim, into a script-owned block in `AGENTS.md`. **opencode V2 ignores `CLAUDE.md`** (tested on v2.3.0: a marker there was invisible), so it needs its own carrier — `--bundle` (the `AGENTS.md` block it already reads) or `--opencode` (writes the `instructions` array of `opencode.json`, opt-in, timestamped backup, JSONC comments preserved). `--check` fails when the project shows opencode usage and neither carrier is present or complete. Pick one: `--bundle` and `--opencode` together duplicate the same files in the prompt, and `--check` now warns about it. `--opencode` needs **python3**: it edits the `instructions` array of `opencode.json`/`.jsonc` (JSONC comments preserved, result re-parsed before writing); without python3, init warns and leaves the file untouched — use `--bundle` instead, which mirrors into `AGENTS.md` with grep/awk only.
 
 ## Using from a coordinator
 
@@ -80,6 +80,9 @@ scripts/index.sh      # recall index: table of contents and entry search for LEA
 scripts/hook.sh       # agent hook payloads: recall by file, budget warning, compaction, subagent stop
 scripts/win/ctx.mjs   # Windows launcher: runs those scripts through WSL (or CONTEXTO_BASH), translating paths
 scripts/install.sh    # links/copies the skill into your harnesses (Windows: copies, no symlinks)
+scripts/contexto      # unified CLI (~/.local/bin, installed when present): init/index/hook/promote/version
+                      # promote appends to LEARNINGS.md / memory/<tag>.md / BUGS.md from any harness;
+                      # CONTEXTO_SKILL_DIR overrides the auto-detected skill root
 .githooks/pre-commit  # local checks mirroring CI (enable: git config core.hooksPath .githooks)
 .github/workflows/lint.yml  # CI: shellcheck, sync checks, smoke tests, --check and bundle guards
 templates/            # PT-BR: MAP STATUS TODO LEARNINGS (+ BUGS WORKFLOW for tier 3)

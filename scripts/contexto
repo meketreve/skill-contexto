@@ -9,20 +9,32 @@
 #   version
 set -euo pipefail
 
-SKILL_DIR="${CONTEXTO_SKILL_DIR:-$(dirname "$(realpath "$0")")/../skill-contexto}"
+SKILL_DIR="${CONTEXTO_SKILL_DIR:-$(cd "$(dirname "$(realpath "$0")")" && pwd)}"
+# The script lives in <skill>/scripts/ when run from the repo, or copied verbatim
+# to ~/.local/bin — in that case locate the skill via CONTEXTO_SKILL_DIR or the
+# default install location.
+if [ ! -f "$SKILL_DIR/init.sh" ] && [ ! -f "$SKILL_DIR/SKILL.md" ]; then
+  for cand in "$HOME/.config/opencode/skills/contexto" "$HOME/.claude/skills/contexto" "$HOME/.agents/skills/contexto"; do
+    if [ -f "$cand/scripts/init.sh" ]; then SKILL_DIR="$cand"; break; fi
+  done
+fi
 SCRIPTS_DIR="$SKILL_DIR/scripts"
-LAUNCHER="$SKILL_DIR/scripts/win/ctx.mjs"
+if [ -f "$SKILL_DIR/scripts/win/ctx.mjs" ] && command -v node >/dev/null 2>&1; then
+  LAUNCHER="$SKILL_DIR/scripts/win/ctx.mjs"
+else
+  LAUNCHER=""
+fi
 
 run_script() {
   local script="$1"; shift
-  if [ -x "$SCRIPTS_DIR/$script" ]; then
-    if [ -f "$LAUNCHER" ]; then
+  if [ -f "$SCRIPTS_DIR/$script" ]; then
+    if [ -n "$LAUNCHER" ]; then
       node "$LAUNCHER" "$script" "$@"
     else
       bash "$SCRIPTS_DIR/$script" "$@"
     fi
   else
-    echo "contexto: script not found: $script" >&2
+    echo "contexto: script not found: $SCRIPTS_DIR/$script" >&2
     exit 1
   fi
 }
@@ -73,14 +85,52 @@ case "${1:-}" in
     ;;
   promote)
     shift
-    # promote is a native tool; if plugin not available, fall back to manual edit
-    if command -v opencode >/dev/null 2>&1; then
-      echo "contexto: promote is a native tool; use 'contexto_recall' etc. via opencode agent" >&2
+    # CLI fallback for the plugin's `promote` tool: appends the LEARNINGS line
+    # format to LEARNINGS.md / memory/<tag>.md / BUGS.md. The plugin tool does
+    # the same inside opencode; this makes the verb work from any harness.
+    tag=""; fact=""; verdict=""; note=""; target="learnings"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --tag) tag="$2"; shift 2 ;;
+        --fact) fact="$2"; shift 2 ;;
+        --verdict) verdict="$2"; shift 2 ;;
+        --note) note="$2"; shift 2 ;;
+        --target) target="$2"; shift 2 ;;
+        *) echo "contexto promote: unknown arg: $1" >&2; exit 1 ;;
+      esac
+    done
+    [ -n "$tag" ] && [ -n "$fact" ] && [ -n "$verdict" ] || {
+      echo "usage: contexto promote --tag TAG --fact \"...\" --verdict ✓|✗|↻ [--note \"...\"] [--target learnings|memory|bugs]" >&2
       exit 1
-    else
-      echo "contexto: promote requires the opencode plugin (native tool)" >&2
-      exit 1
-    fi
+    }
+    case "$verdict" in ✓|✗|↻) ;; *) echo "contexto promote: verdict must be ✓, ✗ or ↻" >&2; exit 1 ;; esac
+    ctx="${CONTEXTO_DIR:-.claude/context}"
+    [ -d "$ctx" ] || { echo "contexto promote: no $ctx (run 'contexto init' first)" >&2; exit 1; }
+    date=$(date +%F)
+    vstr="$verdict"
+    [ "$verdict" = "↻" ] && [ -n "$note" ] && vstr="↻ $note"
+    line="- [$date] [$tag] [$vstr] $fact"
+    case "$target" in
+      bugs)
+        if [ -f "$ctx/BUGS.md" ]; then
+          printf '\n## %s — %s\n\n```\n%s\n```\n' "$date" "$tag" "$fact" >> "$ctx/BUGS.md"
+        else
+          printf '%s\n' "$line" >> "$ctx/LEARNINGS.md"   # tier < 3: no BUGS.md, fall back hot
+        fi
+        echo "promoted to BUGS.md (or LEARNINGS fallback): $line"
+        ;;
+      memory)
+        mkdir -p "$ctx/memory"
+        printf '%s\n' "$line" >> "$ctx/memory/$tag.md"
+        printf -- '- [%s] [%s] → memory/%s.md — 1 entry: %.80s\n' "$date" "$tag" "$tag" "$fact" >> "$ctx/LEARNINGS.md"
+        echo "promoted to memory/$tag.md + pointer in LEARNINGS.md"
+        ;;
+      learnings)
+        printf '%s\n' "$line" >> "$ctx/LEARNINGS.md"
+        echo "promoted to LEARNINGS.md"
+        ;;
+      *) echo "contexto promote: target must be learnings, memory or bugs" >&2; exit 1 ;;
+    esac
     ;;
   version|--version|-v)
     version

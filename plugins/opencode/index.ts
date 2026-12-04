@@ -30,10 +30,11 @@ import { execFile } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { appendFile } from "node:fs/promises"
 import { homedir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { Plugin } from "@opencode/plugin"
+import { pickRunner } from "./runner.ts"
 
 const run = promisify(execFile)
 
@@ -92,28 +93,9 @@ type Runner = {
   raw: (script: string, args: string[]) => Promise<RunResult>
 }
 
-/**
- * A real node, never the host binary: inside the OpenCode runtime `process.execPath` is the
- * opencode executable, and handing it the launcher makes its CLI reject the script's flags.
- * Order: CONTEXTO_NODE, then `process.execPath` only when it is node, then `node` on PATH.
- * Returns undefined when there is none, and the caller degrades instead of running opencode.
- */
+/** The same choice against the live process and filesystem. */
 function resolveNode(): string | undefined {
-  const override = process.env.CONTEXTO_NODE?.trim()
-  if (override && existsSync(override)) return override
-  if (/^node(\.exe)?$/i.test(basename(process.execPath))) return process.execPath
-  const dirs = (process.env.PATH ?? "")
-    .split(process.platform === "win32" ? ";" : ":")
-    .map((dir) => dir.replace(/^"|"$/g, "").trim())
-    .filter(Boolean)
-  const names = process.platform === "win32" ? ["node.exe", "node"] : ["node"]
-  for (const dir of dirs) {
-    for (const name of names) {
-      const candidate = join(dir, name)
-      if (existsSync(candidate)) return candidate
-    }
-  }
-  return undefined
+  return pickRunner(process.env, process, existsSync)
 }
 
 const NO_NODE = "contexto: node não encontrado — defina CONTEXTO_NODE ou instale o Node.js no PATH"

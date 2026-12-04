@@ -74,13 +74,12 @@ fi
 REL="${FILE#"$PROJ"/}"
 
 # Subagent finished: its transcript dies with it, so ask it to leave the findings behind.
-# The per-agent marker doubles as "this agent actually touched a file" (internal agents
-# like prompt suggestions never do) and as the once-only guard, which needs no jq.
+# The once-only guard is the `.reminded` sibling, which needs no jq; the marker base is
+# created here so a read-only subagent (one that never touched a file) is reminded too.
 if [ "$EVENT" = "SubagentStop" ]; then
   mark="${SCRATCH:-${TMPDIR:-/tmp}}/contexto-recall-$(field session_id)-$(field agent_id)"
-  [ -f "$mark" ] || exit 0
   [ -f "$mark.reminded" ] && exit 0
-  : > "$mark.reminded"
+  : > "$mark.reminded" 2>/dev/null || true
   say SubagentStop "Before you finish: write down what the parent cannot see in your transcript — one line per fact in .claude/context/LEARNINGS.md with verdict [✓]/[✗]/[↻ date], or in .claude/context/memory/<tag>.md when it is more than a line. Keep literal errors, file:line and why a rejected approach failed. State the same in your final message."
   exit 0
 fi
