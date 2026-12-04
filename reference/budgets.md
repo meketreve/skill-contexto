@@ -37,6 +37,8 @@ init.sh --check
 | `LEARNINGS.md` | **Promote whole tag to `memory/` first** (see §3) — only then summarize into 1 line or delete. `[✗]` lines are never deleted; they travel to `memory/` with their entry. A `[↻]` line left behind shrinks to its gist. |
 | Other files (`STATUS`, `TODO`, `MAP`) | Summarize into 1 line or delete — `git log` is the source of truth. |
 
+`init.sh --gc` automates the mechanical half of this: it dedups exact entry lines, promotes the fullest tag (verbatim, verdicts included) to `memory/<tag>.md` with a pointer, and archives `[↻]` entries older than 180 days — never `[✓]`/`[✗]`. `--gc --dry-run` previews. Summarizing still needs the model.
+
 ---
 
 ## `--check` over-budget behavior

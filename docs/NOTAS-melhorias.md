@@ -452,3 +452,58 @@ Verificação externa (relato com node 24 no host) pegou 2 fails que a suite loc
   pelo menos um runner com node antes do merge (host Windows ou CI). A suite do WSL dizia 21/0
   porque `plugin_typecheck` pulava.
 - Tag **`v1.6.0`** criada após a correção (a v1.5.0 pinava a versão antiga do SKILL.md).
+
+### Aplicado (04/12/2026, 5ª rodada) — consertos, `--gc`, filtros do index, teste da cópia instalada
+
+Aplicado o plano `skill-contexto-plano-melhorias (2).md`. Itens grandes de layout (sharding, worktree-store,
+`--import`, `onboard`, `doctor`) ficam para sessão própria; aqui só o que era cirúrgico.
+
+**Consertos rápidos (pai):**
+- `.gitignore`: `node_modules/` (o `npm install` do teste do plugin deixava lixo rastreável).
+- `init.sh`: chave do scratchpad de `updated:` passou de basename para `cksum` do `$DIR` completo — dois
+  projetos homônimos em pais diferentes não colidem mais (4 projetos → 4 chaves distintas, verificado).
+- `contexto promote --dir DIR`: promove de fora do projeto sem depender de `cd`; verificado que roteia
+  para o projeto certo e não vaza para outro.
+
+**`init.sh --gc` (subagente, arquivos `scripts/init.sh` + `scripts/contexto`):** modo autônomo, exclusivo
+com `--check`/`--status`/`--merge` (`--gc --dry-run` é o único dry-run permitido). Operações verbatim:
+dedup de linhas de entrada idênticas → promove a tag mais cheia (>8) para `memory/<tag>.md` + pointer →
+arquiva `[↻]` com mais de 180 dias. Nunca toca `[✓]`/`[✗]`. Backup `LEARNINGS.md.bak-gc`, escrita atômica
+(tmp+mv), append em `memory/`. `contexto gc` é passthrough. Idempotente (`nothing to do` na 2ª execução).
+
+**`index.sh` filtros + `--stats` (subagente):** `--tag` (match exato com fold de acento/case), `--since
+YYYY-MM-DD` (comparação lexicográfica), `--file PATTERN` (glob no texto), combináveis entre si e com TERM,
+`-x`, `--brief`, `--json`, `-n`; filtros aplicados **antes** do score e do corte. `--stats` = relatório
+global (arquivos/entradas por tipo, vereditos, top tags, 3 mais antigos, budget); com `--json` vira um
+objeto único validado por `python3 json.load`. Flags sem argumento/data inválida → usage + exit 1.
+
+**`test_installed_copy` (subagente):** instala num `HOME` descartável (`--only agents --copy`), roda
+scaffold + `--check` + `contexto version`/`index` **a partir da cópia** — prova que o `source scripts/lib/*.sh`
+relativo a `BASH_SOURCE` funciona numa instalação parcial. Fecha a ressalva do P1.2.
+
+**Bug real encontrado ao integrar (pai):**
+- [✗] **`stamp_manual` deixava `updated: YYYY-MM-DD` num re-scaffold.** O atalho "mesmo hash do corpo
+  manual + mesmo tier → mantém os stamps" hasheia só o corpo (frontmatter fora), e o corpo do template é
+  idêntico ao de um arquivo já carimbado. Se `.claude/context/` é apagado e o `init.sh` roda de novo no
+  mesmo path, o scratchpad velho casa o hash e o stamp é pulado → placeholder → `--check` falha. Só
+  aparecia na 2ª execução do mesmo path (por isso passou no primeiro teste). Correção: o atalho não vale
+  quando o arquivo ainda tem `updated: YYYY-MM-DD`. Reproduzido (scaffold → `rm -rf .claude` → scaffold →
+  `--check`) e verificado rc 0.
+- Lição: **estado em scratchpad fora do repo + arquivo recriado do template = falso "nada mudou".** Qualquer
+  otimização por hash precisa incluir o campo que ela decide não reescrever (aqui, o próprio `updated:`).
+
+**Lições de implementação (subagentes):**
+- [✗] dedup de linhas idênticas tem de ser restrito a linhas de **entrada** — aplicado ao arquivo inteiro,
+  colapsa os `---` do frontmatter e do auto block.
+- [✗] extração de tag tem de pular o prefixo `[YYYY-MM-DD]` — o primeiro `[...]` é a data, não a tag.
+- [✗] `contexto` rodado do repo sem `CONTEXTO_SKILL_DIR` procura `scripts/scripts/init.sh` (resolve
+  `SKILL_DIR` a partir do próprio path); os testes passam `CONTEXTO_SKILL_DIR="$PWD"`.
+
+**Testes:** `test_gc` e `test_index_filters` (assertions dos subagentes) foram ligados ao `tests/smoke.sh`;
+`install_matrix` ganhou `mkdir -p /tmp/smoke-proj` (não depende mais de `smoke_tiers` ter rodado). Suite
+final: **23 grupos, 0 FAIL** no WSL (SKIPs legítimos de node/npm/shellcheck); plugin no host Windows:
+`tsc --noEmit` rc 0 e `node --test` **7/7**.
+
+**Docs:** `SKILL.md` §1 ganhou `--gc`, §3 ganhou `--tag/--since/--file/--stats`, versão → **1.7.0**;
+`README.md` (comandos, layout, bullets) e `reference/budgets.md` (o `--gc` automatiza a metade mecânica do
+over-budget) atualizados.

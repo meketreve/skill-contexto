@@ -24,8 +24,11 @@ Detail in `reference/tiers.md`. Templates ship in PT-BR (`templates/`) and Engli
 ./scripts/init.sh --check       # read-only report; exits 1 on any problem
 ./scripts/init.sh --check --quiet  # one line on success (agent session start/close)
 ./scripts/index.sh --brief mercado  # paste-ready block for a subagent brief
+./scripts/index.sh --tag net --since 2026-01-01 --file 'src/net.*'  # structured filters
+./scripts/index.sh --stats         # files/entries, verdicts, top tags, oldest, budget
 ./scripts/init.sh --dry-run     # would create/update/untouched, writes nothing
 ./scripts/init.sh --merge       # consolidate the append-only inbox/ into LEARNINGS/memory/BUGS (dedup, invalid lines kept)
+./scripts/init.sh --gc          # verbatim prune: dedup, promote the fullest tag, archive stale [↻] (--gc --dry-run previews)
 ```
 
 ## Install
@@ -75,8 +78,8 @@ No harness at all? The skill is pure bash + markdown. Clone it anywhere and run 
 
 ```
 SKILL.md              # the skill (thin: picks tier, runs script, fills 20%; carries `version:`)
-scripts/init.sh       # zero-token scaffold (detection + auto blocks + imports + bundle, --lang auto|pt|en, --check, --dry-run)
-scripts/index.sh      # recall index: table of contents and entry search for LEARNINGS/BUGS/memory
+scripts/init.sh       # zero-token scaffold (detection + auto blocks + imports + bundle, --lang auto|pt|en, --check, --dry-run, --merge, --gc)
+scripts/index.sh      # recall index: TOC, entry search, --tag/--since/--file filters, --stats
 scripts/hook.sh       # agent hook payloads: recall by file, budget warning, compaction, subagent stop
 scripts/win/ctx.mjs   # Windows launcher: runs those scripts through WSL (or CONTEXTO_BASH), translating paths
 scripts/install.sh    # links/copies the skill into your harnesses (Windows: copies, no symlinks)
@@ -126,6 +129,7 @@ never auto-write).
 - The bundle is derived, so `AGENTS.md` is safe to gitignore (this repo does) — or commit it when the team wants the context to travel with the checkout. Same call you already make for `.claude/context/`; `--check` keeps it honest either way.
 - Typing a context file by hand is the one thing that breaks the model: the script owns the `auto` blocks and refuses to touch a file whose markers are unbalanced.
 - One line per fact with tags: `- [2026-09-28] [pytest] fact — consequence`.
-- `BUGS.md` is never imported — `grep` the error message, or `scripts/index.sh` for a table of contents and entry-level search (`index.sh TERM...`, `index.sh -x` for what was rejected, `index.sh --brief TERM...` for a paste-ready block).
+- `BUGS.md` is never imported — `grep` the error message, or `scripts/index.sh` for a table of contents and entry-level search (`index.sh TERM...`, `index.sh -x` for what was rejected, `index.sh --brief TERM...` for a paste-ready block, `--tag/--since/--file` to filter, `--stats` for a health report).
 - `memory/` (tier 2+) is the cold tier: a tag that outgrows `LEARNINGS.md` moves there whole, verdicts included, and leaves one pointer. Never imported, searched with `index.sh`, no budget, and `--check` fails on a pointer that no longer resolves.
+- `init.sh --gc` prunes verbatim without summarizing: dedups exact entry lines, promotes the fullest tag to `memory/<tag>.md`, and archives `[↻]` entries older than 180 days — never drops `[✓]`/`[✗]`. It backs up `LEARNINGS.md.bak-gc` first and runs alone (`--gc --dry-run` previews).
 - Budgets: STATUS/TODO 60 lines, LEARNINGS 100 (+15 for the memory pointer list), MAP 60 — counted outside the `<!-- auto -->` blocks, which belong to the script.

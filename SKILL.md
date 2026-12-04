@@ -2,7 +2,7 @@
 name: contexto
 description: Project memory for multi-session work: recall recorded learnings, bugs and decisions before acting or delegating; record findings as they appear; keep MAP/STATUS/TODO/LEARNINGS within budget; close with a handoff. Use when starting or resuming a project, before spawning subagents, before /clear or compaction, when a context file contradicts the repo, or when the user asks o que já sabemos / montar ou atualizar contexto / passar o bastão. Skip one-shot edits.
 license: MIT
-version: 1.6.0
+version: 1.7.0
 ---
 
 # Tiered project context
@@ -17,7 +17,7 @@ Flow: **script first (zero tokens), model second (judgment only).** Each section
 
 Auto-detects the tier (1 <20 files → `MAP.md`; 2 multi-session → +`STATUS.md`+`LEARNINGS.md`; 3 monorepo/team → +`BUGS.md`, `WORKFLOW.md` if a process exists; `TODO.md` only with `--todo`). Never create a file the tier doesn't call for. Tie rules, env overrides and edge cases → `reference/tiers.md`.
 
-**Other modes:** `--check` (read-only, exit 1 on missing/stale/over-budget/off-policy, names the lines to cut), `--status` (one-line health), `--dry-run`, `--migrate` (old format), `--index` (code index block in MAP), `--bundle` (mirror into AGENTS.md for harnesses that don't interpret `@path`), `--opencode` (writes `instructions`, needs python3), `--merge` (consolidate the append-only inbox). What the script already fills (auto blocks, imports) → `reference/carriers.md`.
+**Other modes:** `--check` (read-only, exit 1 on missing/stale/over-budget/off-policy, names the lines to cut), `--status` (one-line health), `--dry-run`, `--migrate` (old format), `--index` (code index block in MAP), `--bundle` (mirror into AGENTS.md for harnesses that don't interpret `@path`), `--opencode` (writes `instructions`, needs python3), `--merge` (consolidate the append-only inbox), `--gc` (autonomous verbatim prune: dedup exact lines, promote the fullest tag to `memory/`, archive stale `[↻]`; `--gc --dry-run` previews, `--gc` runs alone). What the script already fills (auto blocks, imports) → `reference/carriers.md`.
 
 ## 2. What the model fills in (only judgment)
 
@@ -37,9 +37,11 @@ Search the task's nouns **before** acting, delegating or grepping blind:
 index.sh --dir "$PWD" TERM...      # entries newest/score first
 index.sh -x TERM...                # only what was tried and rejected
 index.sh --brief --budget 2400 TERM...   # paste-ready block for a subagent
+index.sh --tag net --since 2026-01-01 --file 'src/net.*'   # structured filters (combinable)
+index.sh --stats [--json]          # global report: files/entries, verdicts, top tags, oldest, budget
 ```
 
-No args = table of contents. Exact error text is still a job for `grep`.
+Filters (`--tag`, `--since`, `--file`) apply before scoring and the `-n` cap. No args = table of contents. Exact error text is still a job for `grep`.
 
 ## 4. Imports and budgets
 
