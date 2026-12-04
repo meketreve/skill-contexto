@@ -5,7 +5,7 @@
 #   init [--tier auto|1|2|3] [--dir DIR] [--lang auto|pt|en] [--yes] [--todo] [--migrate] [--index] [--bundle] [--opencode] [--check] [--quiet] [--json] [--dry-run]
 #   index [--dir DIR] [-x] [-l] [-n N] [--brief] [--json] [TERM...]
 #   hook <event> [--session-id ID] [--cwd DIR] [--file PATH]   # events: pretool, posttool, precompact, sessionstart, subagentstop
-#   promote --tag TAG --fact "..." --verdict ✓|✗|↻ [--note "..."] [--target learnings|memory|bugs]
+#   promote --tag TAG --fact "..." --verdict ✓|✗|↻ [--note "..."] [--target learnings|memory|bugs] [--dir DIR]
 #   version
 set -euo pipefail
 
@@ -50,6 +50,7 @@ Subcommands:
   index      search recorded learnings/bugs/decisions (see contexto index --help)
   hook       run a hook event (pretool, posttool, precompact, sessionstart, subagentstop)
   promote    promote a verified finding to long-term memory
+  gc         verbatim gc of LEARNINGS.md: dedup, promote fullest tag, archive stale [↻]
   version    show version
 
 Environment:
@@ -61,7 +62,7 @@ Examples:
   contexto init --check --quiet
   contexto index mercado --brief
   contexto index --json "src/net.ts" heartbeat
-  contexto promote --tag net --fact "heartbeat every 5s" --verdict "✓"
+  contexto promote --tag net --fact "heartbeat every 5s" --verdict "✓"   # add --dir PROJECT to promote from outside
 EOF
 }
 
@@ -88,7 +89,7 @@ case "${1:-}" in
     # CLI fallback for the plugin's `promote` tool: appends the LEARNINGS line
     # format to LEARNINGS.md / memory/<tag>.md / BUGS.md. The plugin tool does
     # the same inside opencode; this makes the verb work from any harness.
-    tag=""; fact=""; verdict=""; note=""; target="learnings"
+    tag=""; fact=""; verdict=""; note=""; target="learnings"; projdir=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --tag) tag="$2"; shift 2 ;;
@@ -96,6 +97,7 @@ case "${1:-}" in
         --verdict) verdict="$2"; shift 2 ;;
         --note) note="$2"; shift 2 ;;
         --target) target="$2"; shift 2 ;;
+        --dir) projdir="$2"; shift 2 ;;
         *) echo "contexto promote: unknown arg: $1" >&2; exit 1 ;;
       esac
     done
@@ -105,6 +107,7 @@ case "${1:-}" in
     }
     case "$verdict" in ✓|✗|↻) ;; *) echo "contexto promote: verdict must be ✓, ✗ or ↻" >&2; exit 1 ;; esac
     ctx="${CONTEXTO_DIR:-.claude/context}"
+    [ -n "$projdir" ] && ctx="$projdir/${ctx#./}"
     [ -d "$ctx" ] || { echo "contexto promote: no $ctx (run 'contexto init' first)" >&2; exit 1; }
     date=$(date +%F)
     vstr="$verdict"
@@ -131,6 +134,9 @@ case "${1:-}" in
         ;;
       *) echo "contexto promote: target must be learnings, memory or bugs" >&2; exit 1 ;;
     esac
+    ;;
+  gc)
+    shift; run_script init.sh --gc "$@"
     ;;
   version|--version|-v)
     version

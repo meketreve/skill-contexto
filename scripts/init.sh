@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # init.sh — 3-tier context scaffold, zero tokens spent.
-# Usage: init.sh [--tier auto|1|2|3] [--dir PROJECT] [--lang auto|pt|en] [--yes] [--todo] [--migrate] [--index] [--bundle] [--opencode] [--check] [--status] [--quiet] [--json] [--dry-run] [--merge]
+# Usage: init.sh [--tier auto|1|2|3] [--dir PROJECT] [--lang auto|pt|en] [--yes] [--todo] [--migrate] [--index] [--bundle] [--opencode] [--check] [--status] [--quiet] [--json] [--dry-run] [--merge] [--gc]
 # Only creates missing files; never overwrites manual content.
 # <!-- auto:start --> … <!-- auto:end --> blocks belong to the script.
 set -euo pipefail
@@ -27,6 +27,7 @@ QUIET=0
 JSON=0
 DRY_RUN=0
 MERGE=0
+GC=0
 ASSUME_YES=0
 
 # Narration must never turn a finished scaffold into a failure. A consumer that closes
@@ -85,6 +86,7 @@ while [ $# -gt 0 ]; do
     --json) JSON=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --merge) MERGE=1; shift ;;
+    --gc) GC=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown arg: $1" >&2; usage; exit 1 ;;
   esac
@@ -118,6 +120,14 @@ if [ "$MERGE" = 1 ] && { [ "$CHECK" = 1 ] || [ "$STATUS" = 1 ] || [ "$DRY_RUN" =
   exit 1
 fi
 if [ "$MERGE" = 1 ]; then ASSUME_YES=1; fi
+# --gc is autonomous too. The one exception is --gc --dry-run, which lists what
+# it would do without writing anything.
+if [ "$GC" = 1 ] && [ "$DRY_RUN" != 1 ] \
+   && { [ "$CHECK" = 1 ] || [ "$STATUS" = 1 ] || [ "$MERGE" = 1 ]; }; then
+  echo "init.sh: --gc runs on its own (no --check/--status/--merge; --gc --dry-run is allowed)" >&2
+  exit 1
+fi
+if [ "$GC" = 1 ]; then ASSUME_YES=1; fi
 
 resolve_lang() {
   case "$LANG_OPT" in
@@ -275,6 +285,184 @@ if [ "$MERGE" = 1 ]; then
   exit 0
 fi
 
+# --- --gc: verbatim garbage collection of LEARNINGS.md ---
+# Prunes without ever rewriting text (summarizing is the model's job, not the
+# script's). Three operations, in this order, one file per run:
+#   1. dedup exact duplicate lines (after trim) — keeps the first;
+#   2. promote the fullest tag (> 8 entries) whole to memory/<tag>.md, leaving
+#      one pointer under ## Long-term memory;
+#   3. archive stale [↻ date] entries (date older than 180 days) to
+#      memory/archived.md.
+# [✓] and [✗] entries are NEVER removed by age — only stale [↻]. Writes to
+# LEARNINGS.md go through tmp+mv in the same directory (same atomic pattern as
+# stamp_frontmatter); moves into memory/ are appends; a single
+# LEARNINGS.md.bak-gc backup is written before any change.
+GC_ARCHIVE_DAYS=180
+GC_PROMOTE_MAX=8
+
+# Days since YYYY-MM-DD (epochs from UTC so the math is timezone-stable).
+gc_days_since() { # date
+  echo $(( ( $(date -u -d "$1" +%s 2>/dev/null || echo 0) - $(date -u -d "$TODAY" +%s) ) / 86400 ))
+}
+
+# Extracts the tag of an entry line ("[big]" of "- [date] [big] ...").
+gc_tag_of() { # line
+  printf '%s' "$1" | sed -E 's/^- \[[0-9]{4}-[0-9]{2}-[0-9]{2}\] \[([^]]+)\].*/\1/'
+}
+
+do_gc() { # ctx dry
+  local ctx="$1" dry="$2"
+  local l="$ctx/LEARNINGS.md"
+  local tmp norm prev line tag tagbest tagcount gist ndup ddays
+  local -a tags=() counts=()
+  [ -f "$l" ] || { say "gc: no LEARNINGS.md — nothing to do"; return 0; }
+
+  # 1. Dedup exact duplicates (after trim): keep the first occurrence, report
+  #    each dropped line on stderr. Only ENTRY lines are deduplicated — the
+  #    frontmatter delimiters (---), headers and blank lines are structure and
+  #    must never collapse. Runs first so the tag count below sees the
+  #    deduplicated file.
+  ndup="$(awk '{ n=$0; gsub(/[ \t]+/, " ", n); sub(/^ /, "", n); sub(/ $/, "", n); if (n ~ /^- \[[0-9]{4}-[0-9]{2}-[0-9]{2}\] \[[^]]+\]/) { if (n in seen) n_++; seen[n]=1 } } END { print n_+0 }' "$l")"
+  if [ "$dry" != 1 ] && [ "$ndup" -gt 0 ]; then
+    tmp="$(mktemp "${l%/*}/.gc.XXXXXX")"
+    awk '{ n=$0; gsub(/[ \t]+/, " ", n); sub(/^ /, "", n); sub(/ $/, "", n); if (n ~ /^- \[[0-9]{4}-[0-9]{2}-[0-9]{2}\] \[[^]]+\]/) { if (n in seen) { print "gc: dup: " n > "/dev/stderr"; next }; seen[n]=1 } print }' "$l" > "$tmp"
+    chmod 644 "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$l"
+    say "gc: dedup $ndup lines"
+  fi
+
+  # Count entries per tag: every entry line (checked or not) counts for the tag,
+  # pointers don't. Only the hottest tag is promoted, so the gesture stays
+  # auditable. The tag is the SECOND bracket — the first holds the date, and a
+  # naive first match turns every entry into a one-entry tag of its own.
+  local countsfile="$ctx/.gc-counts.$$"
+  awk '
+    /^- \[[0-9]{4}-[0-9]{2}-[0-9]{2}\] \[[^]]+\]/ \
+      && !/→ memory\// {
+        line = $0
+        sub(/^- \[[0-9]{4}-[0-9]{2}-[0-9]{2}\] /, "", line)
+        match(line, /\[[^]]+\]/)
+        print substr(line, RSTART+1, RLENGTH-2)
+      }
+  ' "$l" | sort | uniq -c | awk '{ print $2 "\t" $1 }' > "$countsfile"
+  while IFS=$'\t' read -r tag tagcount; do
+    [ -n "$tag" ] || continue
+    tags+=("$tag"); counts+=("$tagcount")
+  done < "$countsfile"
+  rm -f "$countsfile"
+  tagbest=""; tagcount=0
+  for i in "${!tags[@]}"; do
+    if [ "${counts[$i]}" -gt "$tagcount" ]; then
+      tagcount="${counts[$i]}"; tagbest="${tags[$i]}"
+    fi
+  done
+
+  if [ "$dry" = 1 ]; then
+    [ "$ndup" -gt 0 ] && say "gc: would dedup $ndup lines"
+    if [ -n "$tagbest" ] && [ "$tagcount" -gt "$GC_PROMOTE_MAX" ]; then
+      say "gc: would promote: $tagbest ($tagcount entries)"
+    fi
+    local narch=0
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      ddays="$(gc_days_since "$(printf '%s' "$line" | sed -E 's/^- \[([0-9]{4}-[0-9]{2}-[0-9]{2})\].*/\1/')" )"
+      [ "${ddays:-0}" -le -"$GC_ARCHIVE_DAYS" ] && narch=$((narch + 1))
+    done <<EOF
+$(awk '/\[↻ [0-9]{4}-[0-9]{2}-[0-9]{2}\]/ && !/→ memory\//' "$l")
+EOF
+    [ "$narch" -gt 0 ] && say "gc: would archive $narch [↻] entries"
+    if [ "$ndup" = 0 ] && { [ -z "$tagbest" ] || [ "$tagcount" -le "$GC_PROMOTE_MAX" ]; } && [ "$narch" = 0 ]; then
+      say "gc: nothing to do"
+    fi
+    return 0
+  fi
+
+  # Backup before any change: one file, overwritten by the next gc.
+  cp -f "$l" "${l}.bak-gc"
+
+  # 2. Promote the fullest tag (one per run): the whole tag block moves verbatim
+  #    to memory/<tag>.md and one pointer stays in LEARNINGS.md.
+  if [ -n "$tagbest" ] && [ "$tagcount" -gt "$GC_PROMOTE_MAX" ]; then
+    mkdir -p "$ctx/memory"
+    tmp="$(mktemp "${l%/*}/.gc.XXXXXX")"
+    local moved=0
+    while IFS= read -r line; do
+      norm="$(printf '%s' "$line" | awk '{ gsub(/[ \t]+/, " "); sub(/^ /, ""); sub(/ $/, ""); print }')"
+      if [ -n "$norm" ] && [ "$(gc_tag_of "$norm")" = "$tagbest" ] \
+         && printf '%s' "$norm" | grep -qE '^- \[[0-9]{4}-[0-9]{2}-[0-9]{2}\] \[' \
+         && ! printf '%s' "$norm" | grep -qF '→ memory/'; then
+        printf '%s\n' "$norm" >> "$ctx/memory/$tagbest.md"
+        moved=$((moved + 1))
+        continue
+      fi
+      printf '%s\n' "$line"
+    done < "$l" > "$tmp"
+    # Pointer: today's date, entry count, gist = first fact truncated to 80.
+    local pointer gist
+    gist="$(awk -v t="$tagbest" '
+      $0 ~ "^- \\[[0-9]{4}-[0-9]{2}-[0-9]{2}\\] \\[" t "\\]" && !/→ memory\// { sub(/^- \[[^]]*\] \[[^]]*\] /, ""); print; exit }
+    ' "$l" | cut -c1-80)"
+    # After the sweep the lines are gone from tmp — count them from the memory
+    # file instead of trusting the in-loop arithmetic.
+    moved="$(grep -cE "^- \[[0-9]{4}-[0-9]{2}-[0-9]{2}\] \[$tagbest\]" "$ctx/memory/$tagbest.md" || true)"
+    pointer="- [$TODAY] [$tagbest] → memory/$tagbest.md — $moved entries: $gist"
+    # Replace or append the pointer under ## Long-term memory.
+    if grep -qF "→ memory/$tagbest.md" "$tmp"; then
+      awk -v p="$pointer" '
+        index($0, "→ memory/" TAG) { print p; next } { print }' TAG="$tagbest" "$tmp" > "$tmp.new"
+      mv -f "$tmp.new" "$tmp"
+    elif grep -q "^## Long-term memory" "$tmp"; then
+      awk -v p="$pointer" '
+        /^## Long-term memory/ { print; print ""; print p; skipnext=1; next }
+        skipnext && /^$/ { skipnext=0; next }
+        { print }' "$tmp" > "$tmp.new"
+      mv -f "$tmp.new" "$tmp"
+    else
+      printf '\n%s\n\n%s\n' "## Long-term memory" "$pointer" >> "$tmp"
+    fi
+    chmod 644 "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$l"
+    say "gc: promoted [$tagbest] → memory/$tagbest.md ($moved entries)"
+  fi
+
+  # 3. Archive stale [↻ date] entries: date older than 180 days moves verbatim
+  #    to memory/archived.md. [✓]/[✗] are never touched by age.
+  local narch=0
+  tmp="$(mktemp "${l%/*}/.gc.XXXXXX")"
+  while IFS= read -r line; do
+    norm="$(printf '%s' "$line" | awk '{ gsub(/[ \t]+/, " "); sub(/^ /, ""); sub(/ $/, ""); print }')"
+    if [ -n "$norm" ] && printf '%s' "$norm" | grep -qE '^- \[[0-9]{4}-[0-9]{2}-[0-9]{2}\] .*\[↻ [0-9]{4}-[0-9]{2}-[0-9]{2}\]' \
+       && ! printf '%s' "$norm" | grep -qF '→ memory/'; then
+      ddays="$(gc_days_since "$(printf '%s' "$norm" | sed -E 's/^- \[([0-9]{4}-[0-9]{2}-[0-9]{2})\].*/\1/')")"
+      if [ "${ddays:-0}" -le -"$GC_ARCHIVE_DAYS" ]; then
+        mkdir -p "$ctx/memory"
+        printf '%s\n' "$norm" >> "$ctx/memory/archived.md"
+        say "gc: archive: $norm"
+        narch=$((narch + 1))
+        continue
+      fi
+    fi
+    printf '%s\n' "$line"
+  done < "$l" > "$tmp"
+  if [ "$narch" -gt 0 ]; then
+    chmod 644 "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$l"
+    say "gc: archived $narch [↻] entries"
+  else
+    rm -f "$tmp"
+  fi
+
+  # Clean summary when every operation was a no-op.
+  if [ "$ndup" = 0 ] && { [ -z "$tagbest" ] || [ "$tagcount" -le "$GC_PROMOTE_MAX" ]; } && [ "$narch" = 0 ]; then
+    say "gc: nothing to do"
+  fi
+}
+
+if [ "$GC" = 1 ]; then
+  do_gc "$CTX" "$DRY_RUN"
+  exit 0
+fi
+
 # The project's repo: DIR itself (or a worktree/subdir of one), else the only
 # repo one level down — a plain folder wrapping the real repo.
 GIT_ROOT=""
@@ -420,7 +608,9 @@ stamp_frontmatter() { # file tier
 # .claude/context/ would appear in the MAP listing (`ls "$CTX"`), in every
 # project diff and in the bundle mirror. First run with no record stamps
 # everything (accepted one-time cost). `checked:` keeps the old behavior.
-UPDATED_STATE="${TMPDIR:-/tmp}/contexto-updated-hash-${DIR##*/}"
+# Keyed by the FULL path (basename alone would collide between same-named
+# projects in different parents); a wiped /tmp just re-stamps once.
+UPDATED_STATE="${TMPDIR:-/tmp}/contexto-updated-hash-$(printf '%s' "$DIR" | cksum | cut -d' ' -f1)"
 
 manual_hash() { # file -> "inode size" from cksum over the manual body
   awk '
@@ -439,7 +629,11 @@ stamp_manual() { # file tier
     && rec="$(awk -v k="$key" -F '\t' '$1 == k { print $2; exit }' "$UPDATED_STATE")"
   # Same manual body and same tier as the recorded run: keep the stamps as they
   # are — `updated:` keeps its date even across days without a human edit.
-  if [ -n "$rec" ] && [ "$rec" = "$h" ] && grep -q "^tier: $t\$" "$f"; then
+  # Never short-circuit on a freshly re-scaffolded file: its body hash equals
+  # the template's (the hash excludes frontmatter), so a stale scratchpad entry
+  # would leave the `updated: YYYY-MM-DD` placeholder unstamped.
+  if [ -n "$rec" ] && [ "$rec" = "$h" ] && grep -q "^tier: $t\$" "$f" \
+     && ! grep -q '^updated: YYYY-MM-DD$' "$f"; then
     return 0
   fi
   stamp_frontmatter "$f" "$t" || return 1
