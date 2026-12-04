@@ -6,13 +6,14 @@
  * when it is node, then `node` on PATH. Pure (no fs): `exists` is injected, so this is
  * testable without a filesystem — see runner.test.mjs.
  */
-import { basename, join } from "node:path"
+import { basename } from "node:path"
 
-/** Path join that follows `platform` (the real OS join would break POSIX paths on
- * Windows), so the pure function is testable on any OS. */
+/** Path join that follows `platform` — manual, never the real OS join: the win32
+ * branch must produce `dir\name` even when the test runs on POSIX (join would
+ * emit `C:\tools/node.exe`, which no exists() stub matches). */
 function buildPath(platform: string, dir: string, name: string): string {
   if (platform !== "win32") return `${dir}/${name}`.replace(/\/{2,}/g, "/")
-  return join(dir, name)
+  return `${dir.replace(/[\\/]+$/, "")}\\${name}`
 }
 
 export function pickRunner(

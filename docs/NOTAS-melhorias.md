@@ -434,3 +434,21 @@ Base: `C:\Users\leont\Downloads\skill-contexto-plano-melhorias.md` (análise sob
 - Suite final: **21 PASS / 0 FAIL** no WSL (SKIPs: node, npm, shellcheck — CI roda de verdade).
 - Pendente do plano: **P2.3** (SKILL.md enxuto) e **tag `v1.5.0`** (feita nesta rodada pelo pai,
   após commit) — `handoff.md` e `NOTAS-melhorias.md` movidos para `docs/`.
+
+### Aplicado (04/12/2026, 4ª rodada) — fails do plugin + tag v1.6.0
+
+Verificação externa (relato com node 24 no host) pegou 2 fails que a suite local do WSL não vê
+(WSL sem node → SKIP mascarava o `plugin_typecheck`):
+
+- [✗] **`tsc --noEmit` quebrava** (`TS2307 @opencode/plugin`, `TS5097 import .ts`, cascata `TS7006`):
+  `tsconfig.json` tinha `"include": ["index.ts", "runner.ts"]` — o `types.d.ts` não entrava no build,
+  então a declaração ambiente era ignorada; e faltava `allowImportingTsExtensions` para o import
+  `"./runner.ts"`. Correção: incluir `types.d.ts` + ligar a flag. `tsc --noEmit` → rc 0.
+- [✗] **runner.test.mjs 6/7** (teste (a2) win32 esperava `C:\tools\node.exe`, obtido `undefined`):
+  `buildPath` no ramo win32 usava o `join` real do `node:path` — no POSIX produz `C:\tools/node.exe`,
+  que nunca casa com o `exists()` fake. Correção: join manual com `\` (trailing separator limpo),
+  `join` removido do import. `node --test` → **7/7**.
+- Lição: **SKIP local mascara fail real** — um teste que exige node num ambiente sem node precisa de
+  pelo menos um runner com node antes do merge (host Windows ou CI). A suite do WSL dizia 21/0
+  porque `plugin_typecheck` pulava.
+- Tag **`v1.6.0`** criada após a correção (a v1.5.0 pinava a versão antiga do SKILL.md).
