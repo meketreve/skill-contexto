@@ -362,3 +362,27 @@ só se o uso multi-harness justificar.
   e launcher atualizados; restart do opencode pendente do usuário.
 - Pendente da auditoria: inbox append-only (item 3), `--brief` completo (item 4), worktree-store (5),
   Node/MCP (6), SKILL.md enxuto (7).
+
+### Aplicado (04/12/2026, 2ª rodada) — itens 3 e 4 da ordem
+
+- [✓] **Fase 4 — recall/brief** (`scripts/index.sh`): `--brief` com texto completo das top-k entradas
+  dentro de orçamento (`--budget N`, default 2400); ranking por score (termos casados + boost `[✗]` +
+  match de path) substituindo o AND estrito; fold de acentos PT/EN ("decisao" casa "decisão"); corte
+  da listagem 110→160 preservando a cauda; escape de JSON corrigido (era no-op bugado com `\`).
+  Testado em gawk e mawk byte a byte; 26/26 + 14/14 (CI steps equivalentes) + 11/11 mawk.
+- [✓] **Fase 3 — inbox append-only** (`init.sh --merge`, `index.sh` lendo inbox): escritores fazem
+  append em `.claude/context/inbox/<ts>-<writer>.md`; `--merge` valida, deduplica, roteia
+  (`memory/<tag>.md` quando pointer existe; `[bug]` → BUGS.md tier 3), inválida vira `! invalid:`
+  em `inbox/merged/` (nada é apagado), destino sempre por `>>`. `--check` ignora inbox; segundo
+  merge é no-op. Append-only provado por `cmp` de prefixo.
+- [✗] **greps com input do usuário** precisam de `-e`/`--`: `grep -qFx "$norm"` com linha que começa
+  em `-` era interpretado como flag e falhava exit 2 ("não achou"), comendo dedup em silêncio.
+- [✗] **apóstrofo em comentário dentro de string awk** fecha o `'` do programa: comentário novo
+  ("the header's verdict") dentro do `awk '...'` do `--brief` quebrou o parse do script inteiro.
+  Regra: nenhum `'` em comentário dentro de awk single-quoted; Python conta linhas com quote ímpar.
+- [✓] `local ctx="$1" inbox="$ctx/inbox"` numa linha deixa `$ctx` unbound sob `set -u` — expandir
+  em linhas separadas.
+- [✓] `.githooks/pre-commit` estava `100644` no índice e o próprio hook falhava por isso — `100755`.
+- Suite consolidada (fases 2+3+4): 9/9 pass no WSL (corrida 60×60, inbox 30 appends paralelos,
+  merge contagem, brief, fold, check read-only). Não verificado localmente: passo `ctx.mjs` do CI
+  (node ausente no WSL) e ShellCheck (fica para o CI GitHub).

@@ -25,6 +25,7 @@ Detail in `reference/tiers.md`. Templates ship in PT-BR (`templates/`) and Engli
 ./scripts/init.sh --check --quiet  # one line on success (agent session start/close)
 ./scripts/index.sh --brief mercado  # paste-ready block for a subagent brief
 ./scripts/init.sh --dry-run     # would create/update/untouched, writes nothing
+./scripts/init.sh --merge       # consolidate the append-only inbox/ into LEARNINGS/memory/BUGS (dedup, invalid lines kept)
 ```
 
 ## Install

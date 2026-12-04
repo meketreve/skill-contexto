@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # init.sh — 3-tier context scaffold, zero tokens spent.
-# Usage: init.sh [--tier auto|1|2|3] [--dir PROJECT] [--lang auto|pt|en] [--yes] [--todo] [--migrate] [--index] [--bundle] [--opencode] [--check] [--status] [--quiet] [--json] [--dry-run]
+# Usage: init.sh [--tier auto|1|2|3] [--dir PROJECT] [--lang auto|pt|en] [--yes] [--todo] [--migrate] [--index] [--bundle] [--opencode] [--check] [--status] [--quiet] [--json] [--dry-run] [--merge]
 # Only creates missing files; never overwrites manual content.
 # <!-- auto:start --> … <!-- auto:end --> blocks belong to the script.
 set -euo pipefail
@@ -23,6 +23,7 @@ STATUS=0
 QUIET=0
 JSON=0
 DRY_RUN=0
+MERGE=0
 ASSUME_YES=0
 
 # Narration must never turn a finished scaffold into a failure. A consumer that closes
@@ -51,6 +52,9 @@ usage() {
   say "  --quiet  with --check/--status: suppress header, one line on success"
   say "  --json   with --check/--status: one JSON object instead of prose"
   say "  --dry-run print would create/would update/untouched for every file, without writing"
+  say "  --merge  consolidate the append-only inbox (.claude/context/inbox/*.md) into"
+  say "           LEARNINGS/memory/BUGS — appends only, dedup by exact line, invalid lines"
+  say "           kept in inbox/merged/ prefixed '! invalid:'; runs alone, no scaffold"
 }
 
 while [ $# -gt 0 ]; do
@@ -74,6 +78,7 @@ while [ $# -gt 0 ]; do
     --quiet) QUIET=1; shift ;;
     --json) JSON=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
+    --merge) MERGE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown arg: $1" >&2; usage; exit 1 ;;
   esac
@@ -100,6 +105,13 @@ if [ "$STATUS" = 1 ] && [ "$CHECK" = 1 ]; then
 fi
 # --dry-run never prompts and never touches the project.
 if [ "$DRY_RUN" = 1 ]; then ASSUME_YES=1; fi
+# --merge is autonomous: it only consolidates the inbox and exits — no scaffold,
+# no stamps, no tier detection, no carrier work.
+if [ "$MERGE" = 1 ] && { [ "$CHECK" = 1 ] || [ "$STATUS" = 1 ] || [ "$DRY_RUN" = 1 ]; }; then
+  echo "init.sh: --merge runs on its own (no --check/--status/--dry-run)" >&2
+  exit 1
+fi
+if [ "$MERGE" = 1 ]; then ASSUME_YES=1; fi
 
 resolve_lang() {
   case "$LANG_OPT" in
@@ -143,6 +155,112 @@ else
 fi
 
 [ "$CHECK" = 1 ] || [ "$DRY_RUN" = 1 ] || mkdir -p "$CTX"   # --check/--dry-run write nothing, not even the directory
+
+# --- --merge: consolidate the append-only inbox into LEARNINGS/memory/BUGS ---
+# The only writer path for inbox content. Append-only on the destination (`>>`,
+# never a rewrite — several writers may be appending while this runs). Lines are
+# validated against the LEARNINGS entry format, deduped by exact line (against
+# LEARNINGS/memory and within the batch), and a file whose lines are all valid
+# or invalidated moves to inbox/merged/ — nothing is ever deleted.
+do_merge() { # ctx
+  local ctx="$1"
+  local inbox="$ctx/inbox"
+  local f line norm tag dest mt
+  local nnew ndup ninv
+  local -a files=()
+  if [ -d "$inbox" ]; then
+    shopt -s nullglob
+    files=("$inbox"/*.md)
+    shopt -u nullglob
+  fi
+  if [ "${#files[@]}" -eq 0 ]; then
+    say "merged: nothing to merge (inbox empty or missing)"
+    return 0
+  fi
+  mkdir -p "$inbox/merged"
+  # Tier for the [bug] routing: an explicit --tier wins, else the LEARNINGS
+  # frontmatter, else BUGS.md existing means 3.
+  mt=""
+  case "$TIER" in 1|2|3) mt="$TIER" ;; esac
+  if [ -z "$mt" ] && [ -f "$ctx/LEARNINGS.md" ]; then
+    mt="$(awk '/^tier: / { print substr($0, 7); exit }' "$ctx/LEARNINGS.md")"
+  fi
+  case "$mt" in 3) mt=3 ;; *) mt=2 ;; esac
+  # Dedup table: normalized lines already in LEARNINGS.md and memory/*.md
+  # (mawk-safe: no split("", …), which mawk does not populate).
+  local seen="$ctx/.merge-seen.$$"
+  : > "$seen"
+  awk '{ gsub(/[ \t]+/, " "); sub(/^ /, ""); sub(/ $/, ""); if (length($0)) print }' "$ctx/LEARNINGS.md" >> "$seen" 2>/dev/null || true
+  for f in "$ctx"/memory/*.md; do
+    [ -f "$f" ] || continue
+    awk '{ gsub(/[ \t]+/, " "); sub(/^ /, ""); sub(/ $/, ""); if (length($0)) print }' "$f" >> "$seen"
+  done
+  for f in "${files[@]}"; do
+    nnew=0; ndup=0; ninv=0
+    local invalid="$inbox/merged/.invalid.$$"
+    : > "$invalid"
+    while IFS= read -r line || [ -n "$line" ]; do
+      norm="$(printf '%s' "$line" | awk '{ gsub(/[ \t]+/, " "); sub(/^ /, ""); sub(/ $/, ""); if (length($0)) print }')"
+      [ -n "$norm" ] || continue
+      if ! printf '%s' "$norm" | grep -qE '^- \[[0-9]{4}-[0-9]{2}-[0-9]{2}\] \[[^]]+\] .'; then
+        printf '! invalid: %s\n' "$norm" >> "$invalid"
+        ninv=$((ninv + 1))
+        continue
+      fi
+      # Verdict is desirable, not blocking: an unmerged candidate is a finding
+      # someone else confirmed, so it goes in with a warning.
+      if ! printf '%s' "$norm" | grep -qE '^- \[[0-9]{4}-[0-9]{2}-[0-9]{2}\] \[[^]]+\] \[(✓|✗|↻)'; then
+        say "unchecked: $norm"
+      fi
+      if grep -qFxe "$norm" "$seen"; then
+        ndup=$((ndup + 1))
+        continue
+      fi
+      tag="$(printf '%s' "$norm" | sed -E 's/^- \[[0-9]{4}-[0-9]{2}-[0-9]{2}\] \[([^]]+)\].*/\1/')"
+      dest="$ctx/LEARNINGS.md"
+      # Tag with a live pointer in ## Long-term memory → the hot line belongs
+      # to its memory file, verbatim format.
+      if [ -n "$tag" ] && [ -f "$ctx/LEARNINGS.md" ] \
+         && grep -qF "→ memory/$tag.md" "$ctx/LEARNINGS.md" && [ -f "$ctx/memory/$tag.md" ]; then
+        dest="$ctx/memory/$tag.md"
+      elif [ "$tag" = "bug" ] && [ "$mt" -ge 3 ] && [ -f "$ctx/BUGS.md" ]; then
+        dest="$ctx/BUGS.md"
+      fi
+      if [ ! -f "$dest" ]; then
+        # No LEARNINGS.md (tier 1 or hand-removed): never invent the destination.
+        printf '! invalid: %s\n' "$norm" >> "$invalid"
+        say "merged: no destination for line (kept as invalid): $norm"
+        ninv=$((ninv + 1))
+        continue
+      fi
+      printf '%s\n' "$norm" >> "$dest"
+      printf '%s\n' "$norm" >> "$seen"
+      nnew=$((nnew + 1))
+    done < "$f"
+    # The processed file moves to inbox/merged/ under the same name: verbatim
+    # when everything was valid, otherwise holding only the "! invalid:" lines.
+    if [ -s "$invalid" ]; then
+      mv -f "$invalid" "$f"
+    else
+      rm -f "$invalid"
+    fi
+    mv -f "$f" "$inbox/merged/"
+    say "merged: $((nnew + ndup + ninv)) entries ($nnew new, $ndup dup, $ninv invalid) from ${f##*/}"
+  done
+  rm -f "$seen"
+  if [ -f "$ctx/LEARNINGS.md" ]; then
+    local nb
+    nb="$(awk '/<!-- auto:start/{s=1} !s{n++} /<!-- auto:end/{s=0} END{print n+0}' "$ctx/LEARNINGS.md")"
+    if [ "${nb:-0}" -gt 100 ]; then
+      say "check: hint: LEARNINGS.md over budget (${nb:-0}/100) — merge ran anyway; trimming is --check's job"
+    fi
+  fi
+}
+
+if [ "$MERGE" = 1 ]; then
+  do_merge "$CTX"
+  exit 0
+fi
 
 # The project's repo: DIR itself (or a worktree/subdir of one), else the only
 # repo one level down — a plain folder wrapping the real repo.
@@ -1564,6 +1682,10 @@ if [ "$TIER_N" -ge 2 ]; then
   # TODO.md only on request: it is for a 3+ step task without an issue tracker.
   if [ "$WANT_TODO" = 1 ]; then copy_missing "$TPL/TODO.md" "$CTX/TODO.md"; fi
   copy_missing "$TPL/LEARNINGS.md" "$CTX/LEARNINGS.md"
+  # Append-only inbox: writers that must not touch shared files (sessions,
+  # subagents, other harnesses) drop one line each here; `init.sh --merge`
+  # is the only path from it into LEARNINGS/memory/BUGS.
+  if [ ! -d "$CTX/inbox" ]; then mkdir -p "$CTX/inbox"; say "created: inbox/"; fi
   for f in STATUS TODO LEARNINGS; do
     [ -f "$CTX/$f.md" ] || continue
     check_format "$CTX/$f.md" "$TPL/$f.md"

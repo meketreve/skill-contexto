@@ -92,6 +92,26 @@ jobs:
           grep -q "@.claude/context/TODO.md" /tmp/smoke-en/CLAUDE.md   # imported once active
           grep -q "^updated: $(date +%F)" /tmp/smoke-en/.claude/context/STATUS.md
           grep -q "^tier: 2" /tmp/smoke-en/.claude/context/STATUS.md
+      - name: Inbox (append-only, merge, dedup, invalid)
+        run: |
+          D=/tmp/smoke-inbox; rm -rf $D
+          ./scripts/init.sh --tier 2 --lang en --yes --dir $D >/dev/null
+          test -d $D/.claude/context/inbox              # scaffolded at tier 2+
+          L=$D/.claude/context/LEARNINGS.md
+          printf -- '- [2026-08-20] [net] [✓] heartbeat every 5 s\n' >> $L
+          printf -- '- [2026-08-20] [algo] → memory/algo.md — 1 entry: sort order\n' >> $L
+          mkdir -p $D/.claude/context/memory
+          printf -- '# Algo\n\n- [2026-08-01] [algo] [✓] merge sort — stable\n' > $D/.claude/context/memory/algo.md
+          printf -- '- [2026-08-20] [net] [✓] heartbeat every 5 s\n- [2026-12-04] [algo] [✓] skip-list lookup is O(log n) — check before a linear scan\nthis line is not in the entry format\n' > $D/.claude/context/inbox/20261204-101010-ci.md
+          # index.sh lists the unmerged candidates with an inbox/ prefix
+          node scripts/win/ctx.mjs index.sh --dir $D skip-list | grep -q 'inbox/20261204-101010-ci'
+          ./scripts/init.sh --merge --tier 2 --dir $D
+          grep -q 'skip-list lookup' $D/.claude/context/memory/algo.md   # tag with pointer → memory/
+          test "$(grep -c 'heartbeat every 5 s' $L)" = 1                 # dup not duplicated
+          grep -q '! invalid: this line is not in the entry format' $D/.claude/context/inbox/merged/20261204-101010-ci.md
+          test ! -e $D/.claude/context/inbox/20261204-101010-ci.md       # processed file moved
+          ./scripts/init.sh --merge --tier 2 --dir $D | grep -q 'nothing to merge'   # idempotent
+          ! ./scripts/init.sh --merge --tier 2 --dir $D --check >/dev/null 2>&1      # merge runs alone
       - name: init.sh guards (data loss, CLI, portability, --check, bundle)
         run: |
           # An unbalanced auto block used to swallow the rest of the file, silently.
