@@ -10,9 +10,15 @@
 set -euo pipefail
 
 SKILL_DIR="${CONTEXTO_SKILL_DIR:-$(cd "$(dirname "$(realpath "$0")")" && pwd)}"
-# The script lives in <skill>/scripts/ when run from the repo, or copied verbatim
-# to ~/.local/bin — in that case locate the skill via CONTEXTO_SKILL_DIR or the
-# default install location.
+# The script lives in <skill>/scripts/ when run from the repo or a copy: that
+# dir holds init.sh but not SKILL.md, so the skill root is one level up.
+# (~/.local/bin holds neither, so a launcher copy falls through to the
+# install-location candidates below.)
+if [ -f "$SKILL_DIR/init.sh" ] && [ ! -f "$SKILL_DIR/SKILL.md" ]; then
+  SKILL_DIR="$(cd "$SKILL_DIR/.." && pwd)"
+fi
+# A copy in ~/.local/bin has neither file — locate the skill via
+# CONTEXTO_SKILL_DIR or the default install location.
 if [ ! -f "$SKILL_DIR/init.sh" ] && [ ! -f "$SKILL_DIR/SKILL.md" ]; then
   for cand in "$HOME/.config/opencode/skills/contexto" "$HOME/.claude/skills/contexto" "$HOME/.agents/skills/contexto"; do
     if [ -f "$cand/scripts/init.sh" ]; then SKILL_DIR="$cand"; break; fi

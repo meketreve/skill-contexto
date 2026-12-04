@@ -585,7 +585,9 @@ test_installed_copy() {
   # the launcher resolves SKILL_DIR from the copy: version comes from the
   # copied SKILL.md, and index runs against the scaffold without path errors
   v="$(HOME=$H bash $C/scripts/contexto version)"
-  test -n "$v" && test "$v" != "unknown"
+  test -n "$v"
+  test "$v" != "unknown"
+  grep -q "^version: $v$" $C/SKILL.md      # version is the copy's, not the repo's
   HOME=$H bash $C/scripts/contexto index --dir $P heartbeat 2>/dev/null
   rm -rf $H $P
 }

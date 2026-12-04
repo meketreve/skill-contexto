@@ -496,8 +496,12 @@ relativo a `BASH_SOURCE` funciona numa instalação parcial. Fecha a ressalva do
 - [✗] dedup de linhas idênticas tem de ser restrito a linhas de **entrada** — aplicado ao arquivo inteiro,
   colapsa os `---` do frontmatter e do auto block.
 - [✗] extração de tag tem de pular o prefixo `[YYYY-MM-DD]` — o primeiro `[...]` é a data, não a tag.
-- [✗] `contexto` rodado do repo sem `CONTEXTO_SKILL_DIR` procura `scripts/scripts/init.sh` (resolve
-  `SKILL_DIR` a partir do próprio path); os testes passam `CONTEXTO_SKILL_DIR="$PWD"`.
+- [✗→✓] **`contexto` resolvia `SKILL_DIR` errado** quando rodado como `<skill>/scripts/contexto`: usava o
+  próprio diretório (`.../scripts`) como raiz da skill e procurava `.../scripts/scripts/init.sh`; `version`
+  devolvia `unknown`. Só funcionava em `~/.local/bin` (sem `init.sh`/`SKILL.md` → caía nos candidatos) ou com
+  `CONTEXTO_SKILL_DIR`. Correção: se o diretório tem `init.sh` mas não `SKILL.md`, sobe um nível. O
+  `test_installed_copy` mascarava o bug porque `test -n "$v" && test "$v" != unknown` não dispara `set -e`
+  quando a última comparação falha — separado em dois `test` e agora compara com o `version:` do SKILL.md copiado.
 
 **Testes:** `test_gc` e `test_index_filters` (assertions dos subagentes) foram ligados ao `tests/smoke.sh`;
 `install_matrix` ganhou `mkdir -p /tmp/smoke-proj` (não depende mais de `smoke_tiers` ter rodado). Suite
