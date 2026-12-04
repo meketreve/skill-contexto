@@ -313,3 +313,52 @@ ls opencode.json*  # antes: opencode.json.bak-20261121-091831
 stat -c '%y %n' status.md
 grep -rn "status.md" .claude/context/MAP.md bot/BOT.md
 ```
+
+---
+
+## 11. Auditoria externa (04/12/2026) — revisão independente, achados verificados no código
+
+Verificado diretamente neste repo (confiança alta, por leitura de código):
+
+- **Exec bit**: `git ls-files -s` mostra `100644` nos 4 scripts (`init.sh`, `index.sh`, `hook.sh`, `install.sh`).
+  Consequência: `hook.sh` chama `"$HERE/index.sh"` direto e o recall falha em silêncio em Linux/macOS.
+- **Template quebrado**: `templates/LEARNINGS.md`, `STATUS.md`, `BUGS.md` e todos de `templates.en/` têm a linha
+  literal `checked: AAAA-MM-DD\n---` (frontmatter não fecha); `templates/MAP.md` está correto. Corrigir os 7.
+- **Escrita não-atômica**: `stamp_frontmatter` e `stamp_checked` usam `cat "$tmp" > "$f"` (sem rename).
+  Consequência: corrida entre `--check` e append perde escrita; o contrato manda rodar `--check` no fim de
+  toda sessão, então N sessões simultâneas rodam exatamente esse caminho.
+- **Contradição de doc**: README:119 e SKILL.md dizem que `--check` "writes nothing", mas `stamp_checked`
+  reescreve 4–6 arquivos a cada check limpo. Corrigir a doc ou tornar o check sem escrita (preferível).
+- **`checked:` duplicado (nota 10)**: `stamp_checked` tem `sed -e "/^updated: /a ..." -e "/^tier: /a ..."` com
+  as duas âncoras; frontmatter com `updated:` e `tier:` ganha dois `checked:`.
+- **SubagentStop cego**: `hook.sh:81` `[ -f "$mark" ] || exit 0` e o marker só nasce em PreToolUse sobre
+  arquivo fora de `.claude/context` — subagente read-only de pesquisa/revisão nunca é lembrado.
+- **`--brief` corta em 110 bytes**: `index.sh:163` `cut($5, 110)` — a consequência (fim da linha) cai
+  primeiro; o subagente recebe ponteiro, não o fato.
+
+Não verificado ainda (relato de terceiro): perda 59/60 na corrida (prova de existência citada); entrega de
+`additionalContext` em SubagentStop; custo em tokens do SKILL.md; dialetos BSD/mawk.
+
+Ordem proposta (consenso da auditoria): (1) exec bit + templates + CI; (2) rename atômico + tirar
+`updated:`/`checked:` dos versionados; (3) inbox append-only por escritor + merge; (4) `--brief` completo +
+ranking + fold de acentos + staleness; (5+) store por `git-common-dir`, núcleo Node/MCP e SKILL.md enxuto
+só se o uso multi-harness justificar.
+
+### Aplicado (04/12/2026) — passos 1 e 2 da ordem acima
+
+- [✓] Exec bit `100755` nos 4 scripts (`git update-index --chmod=+x`); o CI já exigia, o repo não tinha.
+- [✓] Os 7 templates com `checked: AAAA-MM-DD\n---` corrigidos (o `templates/MAP.md` PT já estava certo).
+  CI novo: frontmatter de todo template fecha na linha 5 + proibição de `\n` literal.
+- [✓] `--check` virou read-only de verdade: `stamp_checked` saiu do `check_mode` e agora roda só no path
+  normal do `init.sh`. Doc (README/SKILL) passa a ser verdade sem edição.
+- [✓] Escrita atômica: `stamp_frontmatter`/`stamp_checked` usam tmp no mesmo diretório + `mv -f`
+  (era `cat "$tmp" > "$f"`). Teste de corrida 60 appends × 60 checks: **60/60 appends sobreviveram**
+  (era a perda reportada na auditoria). CI também ganhou guard de contagem de `stamp_checked`.
+- [✓] `checked:` duplicado: `stamp_checked` reescrito com âncora única (`updated:` como fallback),
+  com no-op quando o dia já está carimbado — idempotência conferida por re-run com cksum.
+- Verificado por suite local (`.regression-test.sh`, WSL): 10/10 pass. ShellCheck ficou para o CI
+  (não instalado no WSL local).
+- Skill reinstalada no opencode (`install.sh --only opencode --copy --force`): skill, commands, plugin
+  e launcher atualizados; restart do opencode pendente do usuário.
+- Pendente da auditoria: inbox append-only (item 3), `--brief` completo (item 4), worktree-store (5),
+  Node/MCP (6), SKILL.md enxuto (7).

@@ -37,6 +37,14 @@ jobs:
           grep -q '^updated:' templates/MAP.md && grep -q '^tier:' templates/MAP.md
           grep -q '^updated:' templates.en/MAP.md && grep -q '^tier:' templates.en/MAP.md
           grep -q 'active:' templates/TODO.md && grep -q 'active:' templates.en/TODO.md
+          # every template's frontmatter closes on line 5 (the checked: \n--- bug shipped like this)
+          for t in templates/*.md templates.en/*.md; do
+            test "$(sed -n '1p' "$t")" = "---"
+            test "$(sed -n '5p' "$t")" = "---"
+          done
+          ! grep -q 'MM-DD\\n' templates/*.md templates.en/*.md
+          # --check is read-only: stamp_checked appears exactly twice (definition + normal-path call)
+          test "$(grep -c 'stamp_checked' scripts/init.sh)" = 2
       - name: Smoke test (tiers 1-3, both langs)
         run: |
           rm -rf /tmp/smoke-pt /tmp/smoke-en /tmp/smoke-t3 /tmp/smoke-mono /tmp/smoke-proj /tmp/smoke-old /tmp/smoke-bmad /tmp/smoke-hist

@@ -1,7 +1,8 @@
 ---
 updated: YYYY-MM-DD
 tier: 2
-checked: AAAA-MM-DD\n---
+checked: AAAA-MM-DD
+---
 
 # Learnings
 

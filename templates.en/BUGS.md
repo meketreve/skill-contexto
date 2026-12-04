@@ -1,7 +1,8 @@
 ---
 updated: YYYY-MM-DD
 tier: 3
-checked: AAAA-MM-DD\n---
+checked: AAAA-MM-DD
+---
 
 # Resolved bugs
 

@@ -255,12 +255,13 @@ flush_tier() {
 stamp_frontmatter() { # file tier
   local f="$1" t="$2" tmp old
   old="$(awk '/^tier: / { print substr($0, 7); exit }' "$f")"
-  tmp="$(mktemp "${TMPDIR:-/tmp}/init.XXXXXX")"
+  grep -q "^updated: $TODAY\$" "$f" && grep -q "^tier: $t\$" "$f" && return 0
+  tmp="$(mktemp "${f%/*}/.init.XXXXXX")"
   if ! sed -e "s/^updated: .*/updated: $TODAY/" -e "s/^tier: .*/tier: $t/" "$f" > "$tmp"; then
     rm -f "$tmp"; return 1
   fi
-  cat "$tmp" > "$f"   # writing through the existing file keeps its permissions
-  rm -f "$tmp"
+  chmod 644 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$f"   # atomic same-directory rename
   if [ -n "$old" ] && [ "$old" != "$t" ]; then
     if [ "$TIER_FROM" = "$old" ] && [ "$TIER_TO" = "$t" ]; then
       TIER_COUNT=$((TIER_COUNT + 1))
@@ -273,22 +274,24 @@ stamp_frontmatter() { # file tier
   fi
 }
 
-# Stamp checked: updates the `checked:` field in frontmatter to current date.
-# Only runs on successful --check (no problems), not on --json.
+# Stamp checked: updates the `checked:` field in frontmatter of context files.
+# Called from the normal init path only — --check is read-only and never writes.
 stamp_checked() { # ctx_dir
   local ctx="$1" f tmp
   for f in "$ctx"/MAP.md "$ctx"/STATUS.md "$ctx"/TODO.md "$ctx"/LEARNINGS.md "$ctx"/BUGS.md "$ctx"/WORKFLOW.md; do
     [ -f "$f" ] || continue
-    tmp="$(mktemp "${TMPDIR:-/tmp}/init.XXXXXX")"
-    if ! sed "s/^checked: .*/checked: $TODAY/" "$f" > "$tmp"; then
+    grep -q "^checked: $TODAY\$" "$f" && continue
+    tmp="$(mktemp "${f%/*}/.init.XXXXXX")"
+    if grep -q '^checked:' "$f"; then
+      # single anchor: replace the existing line (never insert a second one)
+      sed "s/^checked: .*/checked: $TODAY/" "$f" > "$tmp" || { rm -f "$tmp"; continue; }
+    elif grep -q '^updated: ' "$f"; then
+      sed "/^updated: /a checked: $TODAY" "$f" > "$tmp" || { rm -f "$tmp"; continue; }
+    else
       rm -f "$tmp"; continue
     fi
-    # If no checked: line exists, add it after updated: or tier:
-    if ! grep -q '^checked:' "$f"; then
-      sed -e "/^updated: /a checked: $TODAY" -e "/^tier: /a checked: $TODAY" "$f" > "$tmp"
-    fi
-    cat "$tmp" > "$f"
-    rm -f "$tmp"
+    chmod 644 "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$f"   # atomic same-directory rename
   done
 }
 
@@ -1346,10 +1349,6 @@ check_mode() { # tier
     else
       say "check: ok — nothing missing, stale, over budget or off-policy"
     fi
-    # Stamp checked: timestamp in frontmatter of context files when check passes
-    if [ "$JSON" != 1 ]; then
-      stamp_checked "$CTX"
-    fi
     return 0
   fi
   return 1
@@ -1593,6 +1592,7 @@ fi
 ensure_claude_imports "$TIER_N"
 fill_bundle "$TIER_N"
 fill_opencode "$TIER_N"
+stamp_checked "$CTX"   # normal path only: --check is read-only and never stamps
 
 flush_tier
 say "---"
