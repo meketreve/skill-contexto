@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # index.sh — compact, on-demand index of what the project learned (zero tokens to build).
-# Usage: index.sh [--dir PROJECT] [-x] [-n N] [-l] [--brief] [--budget N] [--json] [TERM...]
+# Usage: index.sh [--dir PROJECT] [-x] [-n N] [-l] [--brief] [--budget N] [--tag TAG]
+#                 [--since YYYY-MM-DD] [--file PATTERN] [--stats] [--json] [TERM...]
 #   no args   table of contents: entries per file and per section, with verdict counts
 #   TERM...   entries whose WHOLE text (all its lines) matches, ranked by score:
 #             more matched terms first; entries marked [✗] and entries whose file
@@ -13,6 +14,16 @@
 #             entries within --budget characters (default 2400); the tail of a line
 #             (the consequence) is never the first thing to go
 #   --budget N  character budget for --brief (default 2400)
+#   --tag TAG  only entries whose tag (the second [tag] field) matches TAG —
+#              case-insensitive and accent-folded ("decisao" matches "decisão")
+#   --since D  only entries dated >= D (ISO YYYY-MM-DD, byte-wise compare)
+#   --file PAT only entries whose text cites a path matching PAT (extended regex
+#              on the text, case-insensitive; e.g. --file 'src/net.*\.ts')
+#   --stats    project report instead of a listing: files/entries per kind, verdict
+#             counts, top tags, oldest entries, budget use (LEARNINGS.md lines outside
+#             auto blocks vs budget 100; MAP.md is not scanned). Ignores TERM; the
+#             other filters don't apply. With --json it is a single JSON object
+#             {files,entries,verdicts,tags,oldest,budget}.
 #   --json    single JSON object: {entries:[{date,file,line,section,verdict,summary,text}],...}
 # Reads .claude/context/LEARNINGS*.md, BUGS*.md and memory/*.md — the long-term memory
 # the import policy leaves out on purpose — plus .claude/context/inbox/*.md, the
@@ -36,6 +47,12 @@ JSON=0
 CAP=20
 BUDGET=2400
 TERMS=""
+TAG=""
+SINCE=""
+FILEPAT=""
+STATS=0
+TMPSTATS="$(mktemp "${TMPDIR:-/tmp}/contexto-stats-XXXXXX")"
+trap 'rm -f "$TMPSTATS"' EXIT
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -46,6 +63,16 @@ while [ $# -gt 0 ]; do
     --budget) BUDGET="${2:-2400}"; shift 2 ;;
     --json) JSON=1; shift ;;
     -n) CAP="${2:-20}"; shift 2 ;;
+    --tag) [ $# -ge 2 ] || { echo "index.sh: --tag needs an argument" >&2; exit 1; }; TAG="$2"; shift 2 ;;
+    --since)
+      [ $# -ge 2 ] || { echo "index.sh: --since needs a date (YYYY-MM-DD)" >&2; exit 1; }
+      case "$2" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+        *) echo "index.sh: --since needs a date (YYYY-MM-DD), got '$2'" >&2; exit 1 ;;
+      esac
+      SINCE="$2"; shift 2 ;;
+    --file) [ $# -ge 2 ] || { echo "index.sh: --file needs a pattern" >&2; exit 1; }; FILEPAT="$2"; shift 2 ;;
+    --stats) STATS=1; shift ;;
     -h|--help) sed -e '2,/^set -euo/!d' -e '/^set -euo/d' -e 's/^# \{0,1\}//' "$0"; exit 0 ;;
     *) TERMS="$TERMS${TERMS:+ }$1"; shift ;;
   esac
@@ -55,8 +82,9 @@ case "$BUDGET" in
   ''|*[!0-9]*) echo "index.sh: --budget needs a number" >&2; exit 1 ;;
 esac
 
-if [ "$BRIEF" = 1 ] && [ -z "$TERMS" ] && [ "$REJ" != 1 ] && [ "$ALL" != 1 ]; then
-  echo "index.sh: --brief needs at least one TERM (or -x/-l)" >&2
+if [ "$BRIEF" = 1 ] && [ -z "$TERMS" ] && [ -z "$TAG" ] && [ -z "$SINCE" ] \
+   && [ -z "$FILEPAT" ] && [ "$REJ" != 1 ] && [ "$ALL" != 1 ]; then
+  echo "index.sh: --brief needs at least one TERM (or -x/-l/--tag/--since/--file)" >&2
   exit 1
 fi
 
@@ -70,7 +98,8 @@ if [ "${#FILES[@]}" -eq 0 ]; then
 fi
 
 MODE="toc"
-{ [ -n "$TERMS" ] || [ "$REJ" = 1 ] || [ "$ALL" = 1 ] || [ "$BRIEF" = 1 ] || [ "$JSON" = 1 ]; } && MODE="list"
+{ [ -n "$TERMS" ] || [ "$REJ" = 1 ] || [ "$ALL" = 1 ] || [ "$BRIEF" = 1 ] || [ "$JSON" = 1 ] \
+  || [ -n "$TAG" ] || [ -n "$SINCE" ] || [ -n "$FILEPAT" ]; } && MODE="list"
 
 # One record per entry: date \t file:line \t section \t verdict \t summary \t text
 # (text keeps its original case — folding happens at search time).
@@ -136,6 +165,125 @@ entries() {
   ' "${FILES[@]}"
 }
 
+if [ "$STATS" = 1 ]; then
+  # Global project report: TERM and the entry filters don't apply. --json turns
+  # the same numbers into one JSON object (validated shape: files, entries,
+  # verdicts, tags, oldest, budget).
+  { entries | awk -F '\t' '
+      function fold(x,   i) {
+        if (fa[1] == "") {
+          split("á à â ã ä é è ê ë í ì î ï ó ò ô õ ö ú ù û ü ç ñ Á À Â Ã Ä É È Ê Ë Í Ì Î Ï Ó Ò Ô Õ Ö Ú Ù Û Ü Ç Ñ", fa, " ")
+          split("a a a a a e e e e i i i i o o o o o u u u u c n a a a a a e e e e i i i i o o o o o u u u u c n", ta, " ")
+        }
+        x = tolower(x)
+        for (i = 1; fa[i] != ""; i++) gsub(fa[i], ta[i], x)
+        return x
+      }
+      function tagof(s,   e, g) {
+        # the SECOND [tag] field: the first is the [date] (headings keep theirs
+        # in the text), so drop one date field before reading the tag
+        sub(/^- +/, "", s)
+        sub(/^[ \t]+/, "", s)
+        if (s ~ /^\[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\]/) {
+          s = substr(s, index(s, "]") + 1); sub(/^[ \t]+/, "", s)
+        }
+        if (substr(s, 1, 1) != "[") return ""
+        e = index(s, "]")
+        if (e <= 1) return ""
+        g = substr(s, 2, e - 2)
+        if (g ~ /^\xe2[\x86\x9c]/) return "" # ✓ ✗ ↻ are verdicts, not tags
+        sub(/ +$/, "", g)
+        return g
+      }
+      BEGIN { split("✓ ✗ ↻", vs, " ") }
+      {
+        f = $2; sub(/:.*/, "", f)
+        if (!(f in nf)) order[++nfiles] = f
+        nf[f]++
+        if (index(f, "inbox/") == 1) k = "inbox"; else if (index(f, "memory/") == 1) k = "memory"; else k = "learnings"
+        nkind[k]++
+        if ($4 != "") { nv[$4]++; } else nnone++
+        # tag: the summary keeps its leading [tag] field; fold it for grouping
+        t = tagof($5)
+        if (t != "") { tf = fold(t); ntag[tf]++; if (!(tf in tshow)) tshow[tf] = t }
+        # oldest entries: date + tag, smallest dates first
+        d = $1
+        if (d != "0000-00-00") {
+          o++;
+          od[o] = d; ot[o] = t
+        }
+      }
+      END {
+        print "files=" nfiles + 0 " learnings=" nkind["learnings"] + 0 " memory=" nkind["memory"] + 0 " inbox=" nkind["inbox"] + 0
+        printf "verdicts %d %d %d %d\n", nv["✓"] + 0, nv["✗"] + 0, nv["↻"] + 0, nnone + 0
+        n = 0
+        for (t in ntag) list[++n] = t
+        # sort tags by count desc (insertion sort: the tag list is short)
+        for (i = 2; i <= n; i++) { x = list[i]; for (j = i - 1; j > 0 && ntag[list[j]] < ntag[x]; j--) list[j + 1] = list[j]; list[j + 1] = x }
+        for (i = 1; i <= n && i < 6; i++) printf "tag %s %d\n", list[i], ntag[list[i]]
+        # oldest three by date (entries come in file order, not date order)
+        m = 0
+        for (i = 1; i <= o; i++) { # selection of the 3 smallest, no full sort
+          if (m < 3) { m++; a[m] = od[i]; b[m] = ot[i] }
+          else {
+            big = 1
+            for (j = 2; j <= 3; j++) if (a[j] > a[big]) big = j
+            if (od[i] > a[big]) { a[big] = od[i]; b[big] = ot[i] }
+          }
+        }
+        # ascending for the report
+        for (i = 2; i <= m; i++) { d = a[i]; tg = b[i]; for (j = i - 1; j > 0 && a[j] > d; j--) { a[j + 1] = a[j]; b[j + 1] = b[j] }; a[j + 1] = d; b[j + 1] = tg }
+        for (i = 1; i <= m; i++) printf "old %s %s\n", a[i], b[i]
+      }'
+  } > "$TMPSTATS"
+  awk '
+    /learnings=/ { split($0, k, " "); nfiles = substr(k[1], 7) + 0
+      for (i = 2; i <= 4; i++) { split(k[i], p, "="); kinds[p[1]] = p[2] + 0 }
+      nent = kinds["learnings"] + kinds["memory"] + kinds["inbox"] }
+    /^verdicts / { v1 = $2; v2 = $3; v3 = $4; v4 = $5 }
+    /^tag /     { nt++; taglist = taglist (nt > 1 ? ", " : "") $2 "=" $3 }
+    /^old /     { no++; if (no <= 3) oldest = oldest (no > 1 ? ", " : "") $2 " " ($3 == "" ? "—" : "[" $3 "]") }
+    END {
+      print "stats: files=" nfiles + 0 " entries=" nent + 0 " (learnings " kinds["learnings"] + 0 ", memory " kinds["memory"] + 0 ", inbox " kinds["inbox"] + 0 ")"
+      print "stats: verdicts (✓ " v1 + 0 ", ✗ " v2 + 0 ", ↻ " v3 + 0 ", none " v4 + 0 ")"
+      if (nt) print "stats: top tags: " taglist
+      if (no) print "stats: oldest entries: " oldest
+    }' "$TMPSTATS"
+  # budget: LEARNINGS.md lines outside auto blocks (the same awk the SKILL.md
+  # documents; MAP.md is not scanned here, so it is reported as not scanned)
+  learned_lines=""
+  blines=""
+  for f in "$CTX"/LEARNINGS*.md; do
+    [ -f "$f" ] || continue
+    nb="$(awk '/<!-- auto:start/{s=1} !s{n++} /<!-- auto:end/{s=0} END{print n+0}' "$f")"
+    base="$(basename "$f")"
+    blines="$blines $base $nb/100 lines"
+    [ "$base" = "LEARNINGS.md" ] && learned_lines="$nb"
+  done
+  learned_lines="${learned_lines:-0}"
+  echo "stats: budget:$blines MAP.md n/a (not scanned)"
+  if [ "$JSON" = 1 ]; then
+    # same numbers as one JSON object; python3 validates it in the smoke tests
+    awk -v learned_lines="$learned_lines" '
+      /learnings=/ { split($0, k, " "); nfiles = substr(k[1], 7) + 0
+        for (i = 2; i <= 4; i++) { split(k[i], p, "="); kinds[p[1]] = p[2] + 0 }
+        nent = kinds["learnings"] + kinds["memory"] + kinds["inbox"] }
+      /^verdicts / { v1 = $2 + 0; v2 = $3 + 0; v3 = $4 + 0; v4 = $5 + 0 }
+      /^tag /     { nt++; tg[nt] = $2; tc[nt] = $3 + 0 }
+      /^old /     { no++; od[no] = $2; ot[no] = $3 }
+      END {
+        printf "{\"files\":%d,\"entries\":%d,\"verdicts\":{\"check\":%d,\"cross\":%d,\"retry\":%d,\"none\":%d},", nfiles + 0, nent + 0, v1, v2, v3, v4
+        printf "\"tags\":{"
+        for (i = 1; i <= nt; i++) printf "%s\"%s\":%d", (i > 1 ? "," : ""), tg[i], tc[i]
+        printf "},\"oldest\":["
+        for (i = 1; i <= no; i++) printf "%s{\"date\":\"%s\",\"tag\":\"%s\"}", (i > 1 ? "," : ""), od[i], ot[i]
+        printf "],\"budget\":{\"LEARNINGS.md\":%d,\"limit\":100}}", learned_lines
+      }' "$TMPSTATS"
+    echo
+  fi
+  exit 0
+fi
+
 if [ "$MODE" = "toc" ]; then
   entries | awk -F '\t' '
     BEGIN { split("✓ ✗ ↻", vs, " ") }
@@ -166,7 +314,7 @@ fi
 # (the tried-and-rejected fact is the most valuable thing a brief can carry).
 # Input records keep the 6-field shape; field 7 (the verdict flag) is added here.
 scored() {
-  entries | awk -F '\t' -v terms="$TERMS" -v rej="$REJ" -v OFS='\t' '
+  entries | awk -F '\t' -v terms="$TERMS" -v rej="$REJ" -v tag="$TAG" -v since="$SINCE" -v filepat="$FILEPAT" -v OFS='\t' '
     function fold(x,   i, n) {
       # lowercase + PT-BR/Latin-1 accent fold, byte-wise (mawk/gawk under LC_ALL=C):
       # used on both sides of the match, never on the text that gets displayed
@@ -178,14 +326,38 @@ scored() {
       for (i = 1; fa[i] != ""; i++) gsub(fa[i], ta[i], x)
       return x
     }
-    BEGIN { nt = split(fold(terms), t, " ") }
+    function tagof(s,   e, g) {
+      # the SECOND [tag] field: the first is the [date] (headings keep theirs
+      # in the text), so drop one date field before reading the tag
+      sub(/^- +/, "", s)
+      sub(/^[ \t]+/, "", s)
+      if (s ~ /^\[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\]/) {
+        s = substr(s, index(s, "]") + 1); sub(/^[ \t]+/, "", s)
+      }
+      if (substr(s, 1, 1) != "[") return ""
+      e = index(s, "]")
+      if (e <= 1) return ""
+      g = substr(s, 2, e - 2)
+      if (g ~ /^\xe2[\x86\x9c]/) return "" # ✓ ✗ ↻ are verdicts, not tags
+      sub(/ +$/, "", g)
+      return g
+    }
+    BEGIN {
+      nt = split(fold(terms), tt, " ")
+      ft = (tag != "" ? fold(tag) : "")
+      fp = (filepat != "" ? fold(filepat) : "")
+    }
     {
+      # structural filters first: an entry excluded here is never scored or ranked
+      if (ft != "" && index(fold(tagof($5)), ft) == 0) next
+      if (since != "" && ($1 == "0000-00-00" || $1 < since)) next
+      if (fp != "" && fold($6) !~ fp) next
       v = $4; s = 0
       hay = $2 " " $6; gsub(/\037/, " ", hay)
       hay = fold(hay); pth = fold($2)
       for (i = 1; i <= nt; i++) {
-        if (index(hay, t[i])) s++
-        if (index(pth, t[i])) s += 3
+        if (index(hay, tt[i])) s++
+        if (index(pth, tt[i])) s += 3
       }
       if (nt > 0 && s == 0) next          # nothing matched: not a hit
       if (nt > 0 && v == "✗") s += 10     # boost after the filter: without terms
