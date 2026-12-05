@@ -2,7 +2,7 @@
 name: contexto
 description: Project memory for multi-session work: create and maintain .claude/context/ (MAP, STATUS, LEARNINGS, TODO, BUGS), recall recorded learnings before acting or delegating, keep the files within budget, and close with a handoff. Use when starting or resuming a project, before spawning subagents, before /clear or compaction, when a context file contradicts the repo, or when the user asks o que já sabemos / montar ou atualizar contexto / passar o bastão. Skip one-shot edits.
 license: MIT
-version: 2.1.0
+version: 2.1.1
 ---
 
 # Project memory (agent-owned)
@@ -106,3 +106,5 @@ The skill is a directory; there is no installer. Copy `SKILL.md`, `reference/`, 
 - agents: `~/.agents/skills/contexto/`
 
 Merge into the destination; never delete it first. Update = copy over, keeping files the destination already has that you don't ship.
+
+**The harness can still delete.** The scripts cannot (they only read; a `deny` for recursive `rm` in the harness closes the rest). Add the permission rule and keep `.claude/context/` in git — recipe in `reference/permissions.md`.

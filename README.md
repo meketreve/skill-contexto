@@ -44,6 +44,8 @@ The skill is a directory. Copy `SKILL.md`, `reference/`, `templates/`, `scripts/
 
 **Merge into the destination; never delete it first.** Update = copy over, keeping files the destination already has that you do not ship. `SKILL.md` carries `version:`, so a copy can be identified.
 
+**Protecting the files from the harness.** The scripts never delete, but the agent's own `shell`/`edit` still can. Add a deny rule for recursive `rm` (opencode `permissions` array, Claude Code `permissions.deny`) and keep `.claude/context/` in git — recipe in `reference/permissions.md`.
+
 **Windows.** There is normally no `bash` on a Windows PATH, so the skill ships a launcher, `scripts/win/ctx.mjs`, that runs the same bash scripts through WSL's bash (or `CONTEXTO_BASH`/`CONTEXTO_WSL_DISTRO`) and translates the Windows paths it passes:
 
 ```powershell
@@ -86,6 +88,7 @@ reference/carriers.md # CLAUDE.md imports, AGENTS.md bundle, opencode.json instr
 reference/hooks.md    # optional hooks: git (recommended) + agent hooks incl. compaction (opt-in)
 reference/subagents.md # handing memory to a subagent, and taking its findings back
 reference/agent-integration.md # coordinator contract + PT-BR subagent brief template
+reference/permissions.md # deny rules so the harness itself cannot delete (opencode + Claude Code)
 commands/context.md + contexto.md  # /context + /contexto for opencode (aliases, keep in sync)
 plugins/opencode/     # opencode V2 plugin: recall, budget, compaction, native contexto_* tools
 ```

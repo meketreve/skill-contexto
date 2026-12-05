@@ -275,8 +275,20 @@ test_plugin_typecheck() {
   )
 }
 
+# Production scripts only read: the v2 contract. A recursive/forced delete, rmdir, git rm,
+# in-place sed or a mv/cp of a project file must never come back into scripts/.
+test_scripts_no_destructive() {
+  hits="$(grep -nE '(^|[^[:alnum:]_])(rm[[:space:]]+-[a-zA-Z]*[rR]|rmdir|git[[:space:]]+rm|sed[[:space:]]+-i|mv[[:space:]]|cp[[:space:]])' \
+    "$REPO"/scripts/*.sh "$REPO"/scripts/contexto "$REPO"/scripts/lib/*.sh "$REPO"/scripts/win/ctx.mjs 2>/dev/null || true)"
+  if [ -n "$hits" ]; then
+    printf '%s\n' "$hits" >&2
+    echo "production script carries a write/delete verb — scripts must only read" >&2
+    return 1
+  fi
+}
+
 # --- runner -----------------------------------------------------------------
-ALL="syntax launcher shellcheck exec_bit sync_checks budgets check_readonly check_missing installed_copy index_sh index_filters memory hooks hook_sh plugin_typecheck"
+ALL="syntax launcher shellcheck exec_bit sync_checks budgets check_readonly check_missing installed_copy scripts_no_destructive index_sh index_filters memory hooks hook_sh plugin_typecheck"
 
 if [ "${1:-}" = "--list" ]; then
   echo "$ALL" | tr ' ' '\n'

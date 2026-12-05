@@ -24,6 +24,9 @@ jobs:
       - name: Installed copy (check.sh resolves lib/ from its own path)
         run: |
           tests/smoke.sh installed_copy
+      - name: Scripts only read (no rm/rmdir/git rm/mv/cp/sed -i in scripts/)
+        run: |
+          tests/smoke.sh scripts_no_destructive
       - name: Recall (index.sh entries, verdicts, filters, stats)
         run: |
           tests/smoke.sh index_sh index_filters
