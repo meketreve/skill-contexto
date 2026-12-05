@@ -6,7 +6,7 @@ checked: AAAA-MM-DD
 
 # Project map
 
-<!-- BUDGET: 60 lines OUTSIDE the auto block (the block is the script's and does not count). `git log` keeps the rest. -->
+<!-- BUDGET: 60 lines OUTSIDE the auto block (the block is optional and does not count). `git log` keeps the rest. -->
 
 ## Commands
 

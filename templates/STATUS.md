@@ -6,7 +6,7 @@ checked: AAAA-MM-DD
 
 # Status — tier 2+
 
-<!-- TETO: 60 linhas FORA do bloco auto (o bloco é do script e não conta). Resumir "Concluído" quando crescer. -->
+<!-- TETO: 60 linhas FORA do bloco auto (o bloco é opcional e não conta). Resumir "Concluído" quando crescer. -->
 
 ## Estado atual
 

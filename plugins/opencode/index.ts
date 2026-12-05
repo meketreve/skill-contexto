@@ -185,7 +185,7 @@ export default Plugin.define({
 
       /** `--check --json` parsed once, so the tools never parse prose. */
       const checkJson = async (args: string[]) => {
-        const { stdout, stderr, code } = await runner!.raw("init.sh", [...args, "--check", "--json"])
+        const { stdout, stderr, code } = await runner!.raw("check.sh", [...args, "--check", "--json"])
         try {
           return { ok: true as const, report: JSON.parse(stdout.trim()) as {
             ok: boolean
@@ -281,11 +281,11 @@ export default Plugin.define({
       editor.add({
         name: "health",
         description:
-          "One-line read-only health check of the project context (uses --check --quiet): missing files, budgets, carriers and stale bundle/index.",
+          "One-line read-only health check of the project context (uses --check --quiet): missing files, budgets and carriers.",
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "contexto", codemode: true },
         execute: async () => {
-          if (!runner) return { content: "contexto: scripts not found; use the skill's init.sh --check" }
+          if (!runner) return { content: "contexto: scripts not found; use the skill's check.sh --check" }
           const res = await checkJson(["--dir", root, "--quiet"])
           if (!res.ok) return { content: res.text || `check: failed (exit ${res.code})` }
           const r = res.report
@@ -301,12 +301,12 @@ export default Plugin.define({
       editor.add({
         name: "status",
         description:
-          "One-line health check using init.sh --status: missing files, budgets (warn only), carrier. Does not fail on budget overruns.",
+          "One-line health check using check.sh --status: missing files, budgets (warn only), carrier. Does not fail on budget overruns.",
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "contexto", codemode: true },
         execute: async () => {
-          if (!runner) return { content: "contexto: scripts not found; use the skill's init.sh --status" }
-          const { stdout, stderr, code } = await runner.raw("init.sh", ["--dir", root, "--status"])
+          if (!runner) return { content: "contexto: scripts not found; use the skill's check.sh --status" }
+          const { stdout, stderr, code } = await runner.raw("check.sh", ["--dir", root, "--status"])
           const text = [stdout.trim(), stderr.trim()].filter(Boolean).join("\n")
           return { content: text || (code === 0 ? "status: ok" : `status: failed (exit ${code})`) }
         },
@@ -315,7 +315,7 @@ export default Plugin.define({
       editor.add({
         name: "check",
         description:
-          "Full read-only context report: missing files, budgets, markers, imports, carriers, stale bundle and code index. The text says which command fixes each problem.",
+          "Full read-only context report: missing files, budgets, markers, imports and carriers. The text says what to fix for each problem.",
         input: {
           type: "object",
           properties: {
@@ -325,7 +325,7 @@ export default Plugin.define({
         },
         options: { namespace: "contexto", codemode: true },
         execute: async (input) => {
-          if (!runner) return { content: "contexto: scripts not found; use the skill's init.sh --check" }
+          if (!runner) return { content: "contexto: scripts not found; use the skill's check.sh --check" }
           const { tier } = input as { tier?: string }
           const args = ["--dir", root]
           if (tier) args.push("--tier", tier)
@@ -344,7 +344,7 @@ export default Plugin.define({
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "contexto", codemode: true },
         execute: async () => {
-          if (!runner) return { content: "contexto: scripts not found; use the skill's init.sh --check" }
+          if (!runner) return { content: "contexto: scripts not found; use the skill's check.sh --check" }
           const ctxDir = process.env.CONTEXTO_DIR
             ? join(root, process.env.CONTEXTO_DIR)
             : join(root, ".claude", "context")

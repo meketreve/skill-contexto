@@ -2,7 +2,7 @@
 /**
  * ctx.mjs — run the skill's bash scripts on Windows, where there is no bash.
  *
- * The scripts (init.sh, index.sh, hook.sh) stay the single source of truth; this launcher
+ * The scripts (check.sh, index.sh, hook.sh) stay the single source of truth; this launcher
  * only changes the engine: on Windows it hands the script to WSL's bash, translating the
  * Windows paths it passes as arguments. On POSIX it execs the script directly, so the
  * opencode plugin can call this one entry point on every platform.
@@ -10,7 +10,7 @@
  * Usage:
  *   node scripts/win/ctx.mjs <script> [args...]
  *   node scripts/win/ctx.mjs index.sh --dir C:\proj -n 5 stamina
- *   node scripts/win/ctx.mjs init.sh --tier auto --opencode --check
+ *   node scripts/win/ctx.mjs check.sh --tier auto
  *
  * Env:
  *   CONTEXTO_WSL_DISTRO   WSL distro to use (default: the default distro)
@@ -51,7 +51,7 @@ function resolveScript(name) {
 const [name, ...args] = process.argv.slice(2)
 if (!name || name === "-h" || name === "--help") {
   process.stdout.write(
-    "usage: node scripts/win/ctx.mjs <init.sh|index.sh|hook.sh> [args...]\n" +
+    "usage: node scripts/win/ctx.mjs <check.sh|index.sh|hook.sh> [args...]\n" +
       "runs the skill's bash script directly on POSIX and through WSL's bash on Windows\n",
   )
   process.exit(name ? 0 : 1)

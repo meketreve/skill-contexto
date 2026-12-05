@@ -7,16 +7,18 @@ unless the coordinator promotes it.
 
 ## Session start
 
-1. If `.claude/context/` exists, do **not** run `init.sh` again: it re-stamps `updated:` and
-   produces a diff. Read the files that the carrier already imported.
-2. If the context is missing and the task is multi-step, run the scaffold once
-   (`init.sh --tier auto`, or `/contexto`) and fill only the judgment sections.
+1. If `.claude/context/` exists, do **not** recreate the files or re-stamp `updated:` just to
+   "refresh" — that produces a diff with no new fact. Read the files that the carrier already
+   imported.
+2. If the context is missing and the task is multi-step, create it once (or `/contexto`):
+   pick the tier, copy `templates/<lang>/<file>.md` to `.claude/context/<file>.md`, set the
+   frontmatter and fill only the judgment sections (SKILL.md §1). A 1–2 tie goes to tier 2.
 3. Load the skill once (`skill` tool, id `contexto`) or use the opencode tools
    `contexto_recall` / `contexto_brief` / `contexto_status` / `contexto_check` / `contexto_checked`.
-5. **Read `checked:` timestamps** with `contexto_checked` to gauge freshness of each context file.
+4. **Read `checked:` timestamps** with `contexto_checked` to gauge freshness of each context file.
    Files showing `never checked` or stale dates (>7 days) need `contexto_check` before trusting.
-4. Treat `MAP.md` and `STATUS.md` as claims from another session. When they contradict the
-   repo, run `contexto_check` (or `init.sh --check`) and verify the cited path before acting.
+5. Treat `MAP.md` and `STATUS.md` as claims from another session. When they contradict the
+   repo, run `contexto_check` (or `scripts/check.sh --check`) and verify the cited path before acting.
 
 ## Before delegating
 
@@ -77,16 +79,16 @@ the end of a multi-step task:
    whole tag to `memory/` instead of deleting.
 4. `BUGS.md`: only the fixes that meet the rule, with the literal error.
 5. `MAP.md`: paths that cost 2-3 searches, commands discovered.
-6. Run `contexto_check` / `init.sh --check --quiet`; fix what you can touch.
-7. **`contexto_check` updates `checked:` timestamps** — the coordinator should verify the
-   output shows `check: ok` so the `checked:` field in each context file reflects the
-   current verification date.
+6. Run `contexto_check` / `scripts/check.sh --check --quiet`; fix what you can touch in the
+   files yourself — the script only reports.
+7. After `check: ok`, set `checked:` to today's date in each context file yourself (the check
+   never writes). Update `updated:` only on files whose content you actually changed.
 
 ## Anti-patterns
 
 - Delegating without recall and without the forbidden-file list.
 - Letting a subagent edit `STATUS.md`, `TODO.md` or `MAP.md`.
-- Running `init.sh` on every session "to be safe" (re-stamps `updated:`, creates diff).
+- Recreating the files or re-stamping `updated:` on every session "to be safe".
 - Trusting `STATUS.md`/`MAP.md` over the code.
 - Reading `memory/*.md` whole instead of searching it.
 - Deleting a `[✗]` line, or trimming a `LEARNINGS` tag before promoting it.

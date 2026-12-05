@@ -18,33 +18,15 @@ jobs:
       - name: Launcher (Windows entry point, POSIX passthrough)
         run: |
           tests/smoke.sh launcher
-      - name: Smoke test (tiers 1-3, both langs)
+      - name: Read-only validator (check.sh --check/--status, removed modes, missing files)
         run: |
-          tests/smoke.sh smoke_tiers
-      - name: Idempotency and inbox (re-run, append-only merge)
+          tests/smoke.sh check_readonly check_missing
+      - name: Recall (index.sh entries, verdicts, filters, stats)
         run: |
-          tests/smoke.sh idempotency inbox
-      - name: init.sh guards (data loss, CLI, portability, --check, bundle)
-        run: |
-          tests/smoke.sh guards
-      - name: init.sh improvements (created/tier, noise, check warnings, dry-run)
-        run: |
-          tests/smoke.sh improvements
-      - name: opencode carrier (--opencode, JSONC, --check)
-        run: |
-          tests/smoke.sh opencode_carrier
-      - name: init.sh --index and index.sh (code index, entries, verdicts)
-        run: |
-          tests/smoke.sh index_flag index_sh
+          tests/smoke.sh index_sh index_filters
       - name: memory, hooks and hook.sh (pointers, recall, budgets)
         run: |
           tests/smoke.sh memory hooks hook_sh
-      - name: install.sh matrix
-        run: |
-          tests/smoke.sh install_matrix
-      - name: contexto CLI (version, usage, promote)
-        run: |
-          tests/smoke.sh cli_promote
       - name: Plugin typecheck and tests (node 22 strip-types)
         working-directory: plugins/opencode
         run: |

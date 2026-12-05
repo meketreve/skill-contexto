@@ -6,7 +6,7 @@ checked: AAAA-MM-DD
 
 # Mapa do projeto
 
-<!-- TETO: 60 linhas FORA do bloco auto (o bloco é do script e não conta). O `git log` guarda o resto. -->
+<!-- TETO: 60 linhas FORA do bloco auto (o bloco é opcional e não conta). O `git log` guarda o resto. -->
 
 ## Comandos
 

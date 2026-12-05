@@ -1,27 +1,25 @@
 #!/usr/bin/env bash
-# contexto — unified CLI for the contexto skill (wrapper around init.sh/index.sh/hook.sh)
-# Install: copy to ~/.local/bin/ or /usr/local/bin/ (must be in PATH)
+# contexto — read-only CLI for the contexto skill (wrapper around check.sh/index.sh/hook.sh)
+# The skill has no scaffold or install script: the agent creates the context files.
+# Install: copy to ~/.local/bin/ or /usr/local/bin/ (must be in PATH).
 # Usage: contexto <subcommand> [args...]
-#   init [--tier auto|1|2|3] [--dir DIR] [--lang auto|pt|en] [--yes] [--todo] [--migrate] [--index] [--bundle] [--opencode] [--check] [--quiet] [--json] [--dry-run]
-#   index [--dir DIR] [-x] [-l] [-n N] [--brief] [--json] [TERM...]
-#   hook <event> [--session-id ID] [--cwd DIR] [--file PATH]   # events: pretool, posttool, precompact, sessionstart, subagentstop
-#   promote --tag TAG --fact "..." --verdict ✓|✗|↻ [--note "..."] [--target learnings|memory|bugs] [--dir DIR]
+#   check  [--dir DIR] [--tier auto|1|2|3] [--lang auto|pt|en] [--quiet] [--json]
+#   status [--dir DIR] [--tier ...] [--lang ...] [--quiet] [--json]   # one-line health (check --status)
+#   index  [--dir DIR] [-x] [-l] [-n N] [--brief] [--json] [TERM...]
+#   hook   <event> [--session-id ID] [--cwd DIR] [--file PATH]
 #   version
 set -euo pipefail
 
 SKILL_DIR="${CONTEXTO_SKILL_DIR:-$(cd "$(dirname "$(realpath "$0")")" && pwd)}"
-# The script lives in <skill>/scripts/ when run from the repo or a copy: that
-# dir holds init.sh but not SKILL.md, so the skill root is one level up.
-# (~/.local/bin holds neither, so a launcher copy falls through to the
-# install-location candidates below.)
-if [ -f "$SKILL_DIR/init.sh" ] && [ ! -f "$SKILL_DIR/SKILL.md" ]; then
+# <skill>/scripts holds check.sh but not SKILL.md, so the skill root is one level up.
+if [ -f "$SKILL_DIR/check.sh" ] && [ ! -f "$SKILL_DIR/SKILL.md" ]; then
   SKILL_DIR="$(cd "$SKILL_DIR/.." && pwd)"
 fi
-# A copy in ~/.local/bin has neither file — locate the skill via
-# CONTEXTO_SKILL_DIR or the default install location.
-if [ ! -f "$SKILL_DIR/init.sh" ] && [ ! -f "$SKILL_DIR/SKILL.md" ]; then
+# A copy in ~/.local/bin has neither — locate the skill via CONTEXTO_SKILL_DIR
+# or the default install location.
+if [ ! -f "$SKILL_DIR/SKILL.md" ]; then
   for cand in "$HOME/.config/opencode/skills/contexto" "$HOME/.claude/skills/contexto" "$HOME/.agents/skills/contexto"; do
-    if [ -f "$cand/scripts/init.sh" ]; then SKILL_DIR="$cand"; break; fi
+    if [ -f "$cand/scripts/check.sh" ]; then SKILL_DIR="$cand"; break; fi
   done
 fi
 SCRIPTS_DIR="$SKILL_DIR/scripts"
@@ -47,28 +45,29 @@ run_script() {
 
 usage() {
   cat <<'EOF'
-contexto — project memory CLI (skill contexto wrapper)
+contexto — project memory CLI (skill contexto wrapper, read-only)
 
 Usage: contexto <subcommand> [args...]
 
 Subcommands:
-  init       scaffold or check project context (see contexto init --help)
+  check      validate the context files (read-only; exit 1 on a problem)
+  status     one-line health (same as check --status)
   index      search recorded learnings/bugs/decisions (see contexto index --help)
   hook       run a hook event (pretool, posttool, precompact, sessionstart, subagentstop)
-  promote    promote a verified finding to long-term memory
-  gc         verbatim gc of LEARNINGS.md: dedup, promote fullest tag, archive stale [↻]
   version    show version
+
+There is no scaffold/install subcommand: the agent creates and fills
+.claude/context/ from the skill's templates. The scripts only read.
 
 Environment:
   CONTEXTO_DIR       context directory (default: .claude/context)
   CONTEXTO_SKILL_DIR skill root directory (auto-detected from this script)
 
 Examples:
-  contexto init --tier 2 --lang en --yes
-  contexto init --check --quiet
+  contexto check --tier 2
+  contexto status --quiet
   contexto index mercado --brief
   contexto index --json "src/net.ts" heartbeat
-  contexto promote --tag net --fact "heartbeat every 5s" --verdict "✓"   # add --dir PROJECT to promote from outside
 EOF
 }
 
@@ -81,68 +80,17 @@ version() {
 }
 
 case "${1:-}" in
-  init)
-    shift; run_script init.sh "$@"
+  check)
+    shift; run_script check.sh "$@"
+    ;;
+  status)
+    shift; run_script check.sh --status "$@"
     ;;
   index)
     shift; run_script index.sh "$@"
     ;;
   hook)
     shift; run_script hook.sh "$@"
-    ;;
-  promote)
-    shift
-    # CLI fallback for the plugin's `promote` tool: appends the LEARNINGS line
-    # format to LEARNINGS.md / memory/<tag>.md / BUGS.md. The plugin tool does
-    # the same inside opencode; this makes the verb work from any harness.
-    tag=""; fact=""; verdict=""; note=""; target="learnings"; projdir=""
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        --tag) tag="$2"; shift 2 ;;
-        --fact) fact="$2"; shift 2 ;;
-        --verdict) verdict="$2"; shift 2 ;;
-        --note) note="$2"; shift 2 ;;
-        --target) target="$2"; shift 2 ;;
-        --dir) projdir="$2"; shift 2 ;;
-        *) echo "contexto promote: unknown arg: $1" >&2; exit 1 ;;
-      esac
-    done
-    [ -n "$tag" ] && [ -n "$fact" ] && [ -n "$verdict" ] || {
-      echo "usage: contexto promote --tag TAG --fact \"...\" --verdict ✓|✗|↻ [--note \"...\"] [--target learnings|memory|bugs]" >&2
-      exit 1
-    }
-    case "$verdict" in ✓|✗|↻) ;; *) echo "contexto promote: verdict must be ✓, ✗ or ↻" >&2; exit 1 ;; esac
-    ctx="${CONTEXTO_DIR:-.claude/context}"
-    [ -n "$projdir" ] && ctx="$projdir/${ctx#./}"
-    [ -d "$ctx" ] || { echo "contexto promote: no $ctx (run 'contexto init' first)" >&2; exit 1; }
-    date=$(date +%F)
-    vstr="$verdict"
-    [ "$verdict" = "↻" ] && [ -n "$note" ] && vstr="↻ $note"
-    line="- [$date] [$tag] [$vstr] $fact"
-    case "$target" in
-      bugs)
-        if [ -f "$ctx/BUGS.md" ]; then
-          printf '\n## %s — %s\n\n```\n%s\n```\n' "$date" "$tag" "$fact" >> "$ctx/BUGS.md"
-        else
-          printf '%s\n' "$line" >> "$ctx/LEARNINGS.md"   # tier < 3: no BUGS.md, fall back hot
-        fi
-        echo "promoted to BUGS.md (or LEARNINGS fallback): $line"
-        ;;
-      memory)
-        mkdir -p "$ctx/memory"
-        printf '%s\n' "$line" >> "$ctx/memory/$tag.md"
-        printf -- '- [%s] [%s] → memory/%s.md — 1 entry: %.80s\n' "$date" "$tag" "$tag" "$fact" >> "$ctx/LEARNINGS.md"
-        echo "promoted to memory/$tag.md + pointer in LEARNINGS.md"
-        ;;
-      learnings)
-        printf '%s\n' "$line" >> "$ctx/LEARNINGS.md"
-        echo "promoted to LEARNINGS.md"
-        ;;
-      *) echo "contexto promote: target must be learnings, memory or bugs" >&2; exit 1 ;;
-    esac
-    ;;
-  gc)
-    shift; run_script init.sh --gc "$@"
     ;;
   version|--version|-v)
     version

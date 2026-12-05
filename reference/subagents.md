@@ -42,4 +42,4 @@ Both live in `scripts/hook.sh` and are wired in `reference/hooks.md`:
 
 - Parallel subagents editing `LEARNINGS.md` interleave lines. For fan-out, give each one its own `memory/<tag>.md` and let the parent merge the pointers.
 - The parent is the only one that may close the session: a subagent never rewrites `STATUS.md` or trims a budget.
-- Nothing here replaces `--check`: a subagent's pointer is still verified by it.
+- Nothing here replaces validation: a subagent's pointer is still checked by `scripts/check.sh --check` (or `contexto_check`), which only reads — fixing a broken pointer is the parent's edit.

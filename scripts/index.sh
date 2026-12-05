@@ -27,7 +27,7 @@
 #   --json    single JSON object: {entries:[{date,file,line,section,verdict,summary,text}],...}
 # Reads .claude/context/LEARNINGS*.md, BUGS*.md and memory/*.md — the long-term memory
 # the import policy leaves out on purpose — plus .claude/context/inbox/*.md, the
-# append-only candidates not yet consolidated by `init.sh --merge`: they are listed
+# append-only candidates not yet consolidated by the coordinator into LEARNINGS/memory/BUGS: they are listed
 # with an `inbox/…` file prefix (never counted toward any budget, never in a section
 # TOC as settled content). Never writes anything: printed fresh on every
 # call, so it can't go stale the way a saved index does.

@@ -1,4 +1,4 @@
-# Hooks reference (detail from SKILL.md §5)
+# Hooks reference (detail from SKILL.md §6)
 
 This file contains the full hook documentation moved from SKILL.md to keep the skill file focused on the core contract.
 
@@ -6,7 +6,7 @@ This file contains the full hook documentation moved from SKILL.md to keep the s
 
 ## The rule for every layer
 
-A hook **REMINDS** or refreshes `auto` blocks — it **never writes a manual section** (`STATUS` state, `MAP` flows, `TODO` items, `LEARNINGS` facts). A hook that writes judgment content defeats the script-first/model-second split.
+A hook **REMINDS** or reads — it **never writes** a manual section (`STATUS` state, `MAP` flows, `TODO` items, `LEARNINGS` facts) and it never creates or edits a context file. A hook that writes content would replace the split the skill relies on: the model writes, `check.sh` validates, hooks only nudge.
 
 - Context (agent) hooks always exit 0; they remind, they never block.
 - `.githooks/pre-commit` is a lint gate that **blocks on purpose** when a check fails.
@@ -21,9 +21,9 @@ A hook **REMINDS** or refreshes `auto` blocks — it **never writes a manual sec
 
 ## Agent hook (per project)
 
-`SessionStart` suggests `/contexto` when `MAP.md` is missing — it never runs `init.sh` by itself, because creating files is the user's call.
+`SessionStart` suggests `/contexto` when `MAP.md` is missing — it never creates the files, because scaffolding is the model's job and only the user can ask for it.
 
-`PreToolUse` shows the recorded learnings/bugs that cite a file before its first edit in the session, and `PostToolUse` warns when a context file goes over budget — both through `scripts/hook.sh`, silent otherwise. `--check` covers the budget without depending on Claude Code.
+`PreToolUse` shows the recorded learnings/bugs that cite a file before its first edit in the session, and `PostToolUse` warns when a context file goes over budget — both through `scripts/hook.sh`, silent otherwise. `scripts/check.sh --check` covers the budget without depending on Claude Code.
 
 ---
 
@@ -56,7 +56,7 @@ This is what survives a session that compacts before it closes, which is exactly
 
 ## Hook scripts
 
-- `scripts/hook.sh` — Claude Code agent hooks (PreToolUse, PostToolUse, PreCompact, SessionStart, SubagentStop). Input/output JSON on stdin/stdout.
+- `scripts/hook.sh` — Claude Code agent hooks (PreToolUse, PostToolUse, PreCompact, SessionStart, SubagentStop). Input/output JSON on stdin/stdout; read-only.
 - `scripts/win/ctx.mjs` — Cross-platform launcher for all scripts (Windows via WSL, POSIX direct).
 - `plugins/opencode/index.ts` — opencode V2 plugin with native tools and hooks.
 
@@ -105,6 +105,6 @@ This is what survives a session that compacts before it closes, which is exactly
 ## Hook philosophy
 
 - **Remind, don't block** — context hooks exit 0; only pre-commit blocks.
-- **Never write judgment** — manual sections (`STATUS`, `MAP`, `TODO`, `LEARNINGS`) are the model's job.
+- **Never write content** — manual sections (`STATUS`, `MAP`, `TODO`, `LEARNINGS`) and file creation are the model's job; `check.sh` only reads.
 - **Stay silent when irrelevant** — no context directory → no output.
 - **Stateless** — no session state kept in hooks; state is in the context files.

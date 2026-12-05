@@ -1,71 +1,93 @@
 ---
 name: contexto
-description: Project memory for multi-session work: recall recorded learnings, bugs and decisions before acting or delegating; record findings as they appear; keep MAP/STATUS/TODO/LEARNINGS within budget; close with a handoff. Use when starting or resuming a project, before spawning subagents, before /clear or compaction, when a context file contradicts the repo, or when the user asks o que já sabemos / montar ou atualizar contexto / passar o bastão. Skip one-shot edits.
+description: Project memory for multi-session work: create and maintain .claude/context/ (MAP, STATUS, LEARNINGS, TODO, BUGS), recall recorded learnings before acting or delegating, keep the files within budget, and close with a handoff. Use when starting or resuming a project, before spawning subagents, before /clear or compaction, when a context file contradicts the repo, or when the user asks o que já sabemos / montar ou atualizar contexto / passar o bastão. Skip one-shot edits.
 license: MIT
-version: 1.7.0
+version: 2.0.0
 ---
 
-# Tiered project context
+# Project memory (agent-owned)
 
-Flow: **script first (zero tokens), model second (judgment only).** Each section ends with a pointer to `reference/*.md` — load it only when the section's one-liners are not enough.
+**The model creates and fills the files — no scaffold script writes them.** `scripts/check.sh` only validates (read-only); `scripts/index.sh` and `scripts/hook.sh` only read. Detail lives in `reference/*.md`; load it when a one-liner is not enough.
 
-## 1. Start or resume
+## 1. Start: pick the tier, create the files
 
-```bash
-<skill-dir>/scripts/init.sh --tier auto        # --dir PROJECT, --lang en, --todo, --yes
-```
+Tier rules and edge cases → `reference/tiers.md`:
 
-Auto-detects the tier (1 <20 files → `MAP.md`; 2 multi-session → +`STATUS.md`+`LEARNINGS.md`; 3 monorepo/team → +`BUGS.md`, `WORKFLOW.md` if a process exists; `TODO.md` only with `--todo`). Never create a file the tier doesn't call for. Tie rules, env overrides and edge cases → `reference/tiers.md`.
+| Tier | When | Files |
+|---|---|---|
+| 1 | <20 files, one-shot | `MAP.md` |
+| 2 | 20–200, multi-session | `MAP.md`, `STATUS.md`, `LEARNINGS.md`; `TODO.md` only if there is a queue |
+| 3 | >200, monorepo/team | tier 2 + `BUGS.md`; `WORKFLOW.md` if a process exists |
 
-**Other modes:** `--check` (read-only, exit 1 on missing/stale/over-budget/off-policy, names the lines to cut), `--status` (one-line health), `--dry-run`, `--migrate` (old format), `--index` (code index block in MAP), `--bundle` (mirror into AGENTS.md for harnesses that don't interpret `@path`), `--opencode` (writes `instructions`, needs python3), `--merge` (consolidate the append-only inbox), `--gc` (autonomous verbatim prune: dedup exact lines, promote the fullest tag to `memory/`, archive stale `[↻]`; `--gc --dry-run` previews, `--gc` runs alone). What the script already fills (auto blocks, imports) → `reference/carriers.md`.
+A 1–2 tie goes to 2 unless the user calls it one-shot. **Never create a file the tier doesn't call for.**
 
-## 2. What the model fills in (only judgment)
+Create each file by copying `templates/<lang>/<file>.md` (PT-BR: `templates/`, EN: `templates.en/`) to `.claude/context/<file>.md`, then:
 
-Write in the project's language:
+- frontmatter: `updated: <today YYYY-MM-DD>`, `tier: <n>`, `checked: <today>` (or drop `checked:`).
+- fill every manual section with real content in the project's language — that is your job, not a script's.
+- the `<!-- auto:start -->` / `<!-- auto:end -->` blocks are optional now: keep them balanced and fill them if useful, or delete both lines to disable the block.
+- if a file already exists, edit it; never overwrite what a previous session wrote.
 
-- `MAP.md`: main flows and whatever isn't obvious from names. `STATUS.md`: state in 2–4 lines + next phase with entry point. `TODO.md`: only while `active: true` — you own activating it.
-- `LEARNINGS.md`: `- [YYYY-MM-DD] [tag] fact — consequence`; anything tried or decided carries a verdict `[✓]` / `[✗]` (never delete) / `[↻ date]`. **Write the line when the fact appears** — the file is what survives compaction.
-- **Inbox (tier 2+, append-only):** writers that must not touch shared files append to `.claude/context/inbox/<ts>-<writer>.md`; the coordinator runs `init.sh --merge` to dedupe and append into LEARNINGS/`memory/<tag>.md`/BUGS.md; `--check` ignores the inbox.
-- Long-term: a tag past ~6 lines moves verbatim to `memory/<tag>.md` with a one-line pointer in `LEARNINGS.md`. `memory/` is never imported — reached through `index.sh`.
-- Trust: `MAP`/`STATUS` are claims, not truth — verify cited paths when the narrative contradicts the repo.
+## 2. What goes in each file (judgment)
 
-## 3. Recall (script first)
+- `MAP.md`: commands and main flows, only what isn't obvious from names. `STATUS.md`: 2–4 lines of state + next phase with entry point and `→ verify:`. `TODO.md`: only while `active: true` — you own activating it.
+- `LEARNINGS.md`: `- [YYYY-MM-DD] [tag] fact — consequence`; anything tried or decided carries `[✓]` kept / `[✗]` rejected (never delete) / `[↻ date]` superseded. **Write the line when the fact appears** — it is what survives compaction.
+- `BUGS.md` (tier 3): the literal error message, so grep finds it.
+- Trust: `MAP`/`STATUS` are claims, not truth — verify cited paths when they contradict the repo.
+
+## 3. Recall (read-only)
 
 Search the task's nouns **before** acting, delegating or grepping blind:
 
 ```bash
-index.sh --dir "$PWD" TERM...      # entries newest/score first
-index.sh -x TERM...                # only what was tried and rejected
-index.sh --brief --budget 2400 TERM...   # paste-ready block for a subagent
-index.sh --tag net --since 2026-01-01 --file 'src/net.*'   # structured filters (combinable)
-index.sh --stats [--json]          # global report: files/entries, verdicts, top tags, oldest, budget
+scripts/index.sh --dir "$PWD" TERM...                    # entries newest/score first
+scripts/index.sh -x TERM...                              # only what was tried and rejected
+scripts/index.sh --brief --budget 2400 TERM...           # paste-ready block for a subagent
+scripts/index.sh --tag net --since 2026-01-01 --file 'src/net.*'   # structured filters
+scripts/index.sh --stats [--json]                        # files/entries, verdicts, top tags, oldest, budget
 ```
 
-Filters (`--tag`, `--since`, `--file`) apply before scoring and the `-n` cap. No args = table of contents. Exact error text is still a job for `grep`.
+No args = table of contents. Exact error text is still a job for `grep`.
 
-## 4. Imports and budgets
+## 4. Imports, carriers, budgets
 
-- Always imported: `MAP.md`; `STATUS.md` (tier 2+); `LEARNINGS.md` (tier 2+); `TODO.md` while active; `WORKFLOW.md` if it exists. Never: `BUGS.md` (grep it), `memory/` (cold tier).
-- Budgets (outside auto blocks): manual-part budget (60/60/60/100 outside auto blocks, and 15 for the `LEARNINGS.md` memory pointer list). `--check` measures, names the 3 oldest lines to cut and the tag to promote — the decision stops being guesswork. Detail → `reference/budgets.md`.
-- Carriers per harness: [CC] expands `@path`; opencode ignores `CLAUDE.md` (use `--bundle` or `--opencode`, pick one); DSH reads files literally (`--bundle`). Detail → `reference/carriers.md`.
+- Imports: `MAP.md`; `STATUS.md`/`LEARNINGS.md` (tier 2+); `TODO.md` while active; `WORKFLOW.md` if present. Never import `BUGS.md` or `memory/`.
+- Carriers — write them yourself (detail → `reference/carriers.md`): Claude Code expands `@path` in `CLAUDE.md`; **opencode V2 ignores `CLAUDE.md`** — put the same file list in an `AGENTS.md` block or in `opencode.json`'s `instructions`; DSH reads `AGENTS.md`/`CLAUDE.md` literally.
+- Budgets outside auto blocks: MAP/STATUS/TODO 60 lines, LEARNINGS 100, memory pointers 15. Detail → `reference/budgets.md`.
 
-## 5. Hooks (opt-in, never default)
+## 5. Validation (read-only)
 
-A hook REMINDS or refreshes auto blocks — it never writes judgment content; agent hooks always exit 0. Git hook: `git config core.hooksPath .githooks`. opencode plugin: recall, budget warning, compaction instruction + native `contexto_*` tools (no write tool). Pitfalls: `event.system.push()` is the only vector the model obeys; a plugin edit needs a restart. Wire compaction hooks on long sessions. Detail → `reference/hooks.md`.
+```bash
+scripts/check.sh --dir "$PWD" --tier auto   # exit 1 on missing/over-budget/off-policy
+scripts/check.sh --status                   # one line of health
+scripts/check.sh --json                     # machine-readable
+```
 
-## 6. Close (handoff)
+`check.sh` never creates or deletes. When it flags something, fix the file yourself.
 
-Incremental updates as facts appear (§2); the full handoff runs on request, at the end of a multi-step task, or before `/clear` — work from the conversation, don't re-explore:
+## 6. Hooks (opt-in, never default)
+
+A hook REMINDS or reads; it never writes judgment content. Git hook: `git config core.hooksPath .githooks`. opencode plugin: recall, budget warning, compaction instruction (read-only tools). Detail → `reference/hooks.md`.
+
+## 7. Close (handoff)
+
+Update incrementally as facts appear (§2); run the full handoff on request, at the end of a multi-step task, or before `/clear` — work from the conversation, don't re-explore:
 
 1. `STATUS.md`: state + next phase (entry point, `→ verify:`), trim done past ~10 items.
 2. `TODO.md`: drop finished, queue empty → `active: false`.
 3. `LEARNINGS.md`: this session's facts with verdicts; over budget, promote a tag to `memory/` first.
-4. `BUGS.md` (tier 3): literal error message, so grep finds it.
+4. `BUGS.md` (tier 3): literal error message.
 5. `MAP.md`: paths that took >2–3 searches, commands discovered.
 
 Don't commit unless asked. Finish with 3–5 lines: what was updated, next phase.
 
-## 7. Subagents
+## 8. Long-term memory, merge, gc (you do it, verbatim)
+
+- A tag past ~6–8 lines moves **whole** (verdicts included) to `memory/<tag>.md`, leaving one pointer `- [YYYY-MM-DD] [tag] → memory/<tag>.md — N entries: gist`. Never imported; recall via `index.sh`.
+- Inbox (tier 2+, append-only): writers that must not touch shared files append to `.claude/context/inbox/<ts>-<writer>.md`; the coordinator reads them, dedupes exact entry lines, appends to LEARNINGS/`memory/`/BUGS, and removes the inbox files.
+- gc: dedupe exact entry lines; promote the fullest tag; archive `[↻]` older than 180 days to `memory/archived.md`; **never** drop `[✓]`/`[✗]`. Work verbatim — do not summarize.
+
+## 9. Subagents
 
 A subagent sees nothing of this conversation and its transcript is not read back — hand memory over explicitly, both ways:
 
@@ -73,3 +95,13 @@ A subagent sees nothing of this conversation and its transcript is not read back
 - **After:** promote what holds — LEARNINGS (short/broad), `memory/<tag>.md` + pointer (long), BUGS.md (literal error). A subagent's guess is not a learning until you confirm it.
 
 Ready-to-paste coordinator contract and PT-BR brief → `reference/agent-integration.md`; full detail → `reference/subagents.md`.
+
+## 10. Install (no script — copy the files)
+
+The skill is a directory; there is no installer. Copy `SKILL.md`, `reference/`, `templates/`, `scripts/` (and, for opencode, `commands/` plus `plugins/contexto` if you want the plugin) into the harness skills dir:
+
+- Claude Code: `~/.claude/skills/contexto/`
+- opencode: `~/.config/opencode/skills/contexto/`
+- agents: `~/.agents/skills/contexto/`
+
+Merge into the destination; never delete it first. Update = copy over, keeping files the destination already has that you don't ship.
