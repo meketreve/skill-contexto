@@ -2,7 +2,7 @@
 name: contexto
 description: Project memory for multi-session work: create and maintain .claude/context/ (MAP, STATUS, LEARNINGS, TODO, BUGS), recall recorded learnings before acting or delegating, keep the files within budget, and close with a handoff. Use when starting or resuming a project, before spawning subagents, before /clear or compaction, when a context file contradicts the repo, or when the user asks o que já sabemos / montar ou atualizar contexto / passar o bastão. Skip one-shot edits.
 license: MIT
-version: 2.0.0
+version: 2.1.0
 ---
 
 # Project memory (agent-owned)
@@ -44,6 +44,7 @@ scripts/index.sh --dir "$PWD" TERM...                    # entries newest/score 
 scripts/index.sh -x TERM...                              # only what was tried and rejected
 scripts/index.sh --brief --budget 2400 TERM...           # paste-ready block for a subagent
 scripts/index.sh --tag net --since 2026-01-01 --file 'src/net.*'   # structured filters
+scripts/index.sh --full TERM...                          # full summary, no 160-byte cut
 scripts/index.sh --stats [--json]                        # files/entries, verdicts, top tags, oldest, budget
 ```
 

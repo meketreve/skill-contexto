@@ -47,6 +47,8 @@ The mechanical half of gc is the agent's work, verbatim (there is no `--gc` flag
 3. archive `[↻]` entries older than 180 days to `memory/archived.md`;
 4. **never** drop a `[✓]` or `[✗]` line.
 
+Migration note: v1.7's `--gc` archived `[↻]` entries into `memory/<tag>.md`; v2.0.0 uses one cold file, `memory/archived.md`. Moving the old `[↻]` blocks there is a one-time manual edit.
+
 Summarizing the remaining lines still needs the model: work from the conversation, don't re-explore.
 
 ---

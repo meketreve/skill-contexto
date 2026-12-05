@@ -97,9 +97,9 @@ case "$REL" in
     n="$(awk '/<!-- auto:start/{s=1} !s{n++} /<!-- auto:end/{s=0} END{print n+0}' "$FILE" 2>/dev/null)"
     [ "${n:-0}" -gt "$max" ] || exit 0
     if [ "$name" = "LEARNINGS.md" ]; then
-      say PostToolUse "$name: $n lines outside auto blocks, budget $max. Promote a whole tag to .claude/context/memory/<tag>.md and leave one pointer in 'Long-term memory' (nothing is deleted, [✗] lines stay); only then summarize or delete hot lines. Never trim inside <!-- auto:start --> blocks."
+      say PostToolUse "$name: $n lines outside auto blocks, budget $max. Promote a whole tag to .claude/context/memory/<tag>.md and leave one pointer in 'Long-term memory' (nothing is deleted, [✗] lines stay); only then summarize hot lines. Never trim inside <!-- auto:start --> blocks."
     else
-      say PostToolUse "$name: $n lines outside auto blocks, budget $max. Summarize the manual part into 1 line or delete (git log keeps history). Never trim inside <!-- auto:start --> blocks."
+      say PostToolUse "$name: $n lines outside auto blocks, budget $max. Summarize the manual part into 1 line (git log keeps history; never delete [✗] lines). Never trim inside <!-- auto:start --> blocks."
     fi
     ;;
   /*) exit 0 ;; # outside the project

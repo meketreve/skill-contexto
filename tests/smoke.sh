@@ -122,6 +122,10 @@ test_index_filters() {
   ./scripts/index.sh --dir "$D" --stats | grep -c 'MAP.md n/a (not scanned)'
   ./scripts/index.sh --dir "$D" --stats --json | tail -1 \
     | python3 -c 'import json,sys; d=json.load(sys.stdin); assert all(k in d for k in ("files","entries","verdicts","tags","oldest","budget"))'
+  # --full: no 160-byte cut (the default elides the middle with "… ")
+  printf -- '- [2026-08-27] [long] %s\n' "$(printf 'x%.0s' $(seq 1 200))" >> "$L"
+  ./scripts/index.sh --dir "$D" --tag long | grep -q '…'
+  ! ./scripts/index.sh --dir "$D" --tag long --full | grep -q '…'
   # flag validation: missing arg / bad date -> usage + exit 1
   ( ./scripts/index.sh --dir "$D" --tag 2>/dev/null; test $? = 1 )
   ( ./scripts/index.sh --dir "$D" --file 2>/dev/null; test $? = 1 )
@@ -218,6 +222,26 @@ test_check_missing() {
   test "$(./scripts/check.sh --check --tier 1 --dir $D >/dev/null 2>&1; echo $?)" = 1
 }
 
+# The skill is installed by copying the directory: check.sh must resolve its
+# lib/ relative to its own path, from any cwd, and the copy must identify itself.
+test_installed_copy() {
+  I=/tmp/smoke-installed; rm -rf $I; mkdir -p $I
+  cp -r scripts SKILL.md templates templates.en "$I/"
+  want="$(awk -F': ' '/^version: / { print $2; exit }' SKILL.md)"
+  test "$(bash "$I/scripts/contexto" version)" = "$want"
+  F=/tmp/smoke-installed-fix; rm -rf $F
+  scaffold_fixture "$F" 2
+  printf -- '- [2026-12-05] [net] [✓] heartbeat every 5 s in src/net.ts\n' >> "$F/.claude/context/LEARNINGS.md"
+  ( cd /tmp && bash "$I/scripts/check.sh" --check --tier 2 --lang en --dir "$F" )
+  ( cd /tmp && bash "$I/scripts/check.sh" --status --tier 2 --lang en --dir "$F" )
+  ( cd /tmp && bash "$I/scripts/index.sh" --dir "$F" heartbeat | grep -q 'LEARNINGS.md' )
+  # a partial copy without lib/ fails with a clear message, not a cryptic error
+  P=/tmp/smoke-partial; rm -rf $P; mkdir -p $P/scripts
+  cp scripts/check.sh $P/scripts/
+  out="$(bash "$P/scripts/check.sh" --check --tier 1 --dir "$F" 2>&1 || true)"
+  printf '%s\n' "$out" | grep -q 'copy the whole scripts/ directory'
+}
+
 test_budgets() {
   # budgets.sh documents sourcing from the runner ("From runner: source this
   # file and call test_budgets") and is safe to source: its direct-run block
@@ -252,7 +276,7 @@ test_plugin_typecheck() {
 }
 
 # --- runner -----------------------------------------------------------------
-ALL="syntax launcher shellcheck exec_bit sync_checks budgets check_readonly check_missing index_sh index_filters memory hooks hook_sh plugin_typecheck"
+ALL="syntax launcher shellcheck exec_bit sync_checks budgets check_readonly check_missing installed_copy index_sh index_filters memory hooks hook_sh plugin_typecheck"
 
 if [ "${1:-}" = "--list" ]; then
   echo "$ALL" | tr ' ' '\n'

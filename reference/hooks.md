@@ -31,7 +31,7 @@ A hook **REMINDS** or reads — it **never writes** a manual section (`STATUS` s
 
 `plugins/opencode` registers `context`, `compaction` and tool hooks natively — the same recall, budget warning and compaction instruction as `hook.sh`, in TypeScript.
 
-It also exposes the native tools `contexto_recall`, `contexto_brief`, `contexto_status`, `contexto_check`, `contexto_checked`, `contexto_promote` (no write tool: judgment content stays with the model). It finds `index.sh` through the skill dir and stays silent without `.claude/context/`. It runs the scripts through `scripts/win/ctx.mjs`, so the same plugin works on Windows (WSL) and POSIX.
+It also exposes the native read-only tools `contexto_recall`, `contexto_brief`, `contexto_status`, `contexto_check`, `contexto_checked` — there is no write tool; promotion to `LEARNINGS.md`/`memory/`/`BUGS.md` is the agent's own edit. It finds `index.sh` through the skill dir and stays silent without `.claude/context/`. It runs the scripts through `scripts/win/ctx.mjs`, so the same plugin works on Windows (WSL) and POSIX.
 
 Pitfalls:
 - `event.system.push()` is the only vector the model obeys (`instructions.entry` reads as untrusted)

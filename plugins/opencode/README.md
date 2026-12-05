@@ -2,9 +2,10 @@
 
 OpenCode V2 plugin doing for opencode what `scripts/hook.sh` does for Claude Code:
 injects project memory (`.claude/context/`) into each request, on compaction and in
-subagent starts, adds native tools (`contexto_recall/brief/health/status/check/checked/
-promote`) and queues budget warnings. Reads the same bash scripts through
-`scripts/win/ctx.mjs`; silent when `.claude/context/` is absent.
+subagent starts, adds native read-only tools (`contexto_recall/brief/health/status/check/
+checked`) and queues budget warnings. Reads the same bash scripts through
+`scripts/win/ctx.mjs`; silent when `.claude/context/` is absent. It never writes:
+promotion to `LEARNINGS.md`/`memory/`/`BUGS.md` is the agent's own edit.
 
 ## CI
 

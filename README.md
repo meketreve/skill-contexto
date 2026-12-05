@@ -26,6 +26,7 @@ scripts/check.sh --status                     # one-line health
 scripts/check.sh --json                       # machine-readable
 scripts/index.sh --brief mercado              # paste-ready recall block for a subagent
 scripts/index.sh --tag net --since 2026-01-01 --file 'src/net.*'   # structured filters
+scripts/index.sh --full TERM...              # full summary text (default cuts at 160 bytes)
 scripts/index.sh --stats                      # files/entries, verdicts, top tags, oldest, budget
 ```
 

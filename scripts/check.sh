@@ -103,9 +103,17 @@ LANG_N="$(resolve_lang)"
 CTX="${CONTEXTO_DIR:-$DIR/.claude/context}"
 TODAY="$(date +%F)"
 # The read-only checks live in lib/check.sh; the opencode carrier helpers in
-# lib/opencode.sh. Both are sourced relative to this file, like the other scripts.
-source "$(dirname "${BASH_SOURCE[0]}")/lib/opencode.sh"
-source "$(dirname "${BASH_SOURCE[0]}")/lib/check.sh"
+# lib/opencode.sh. Both are sourced relative to this file, so the whole scripts/
+# directory must travel together (a partial copy without lib/ fails loudly).
+LIBDIR="$(dirname "${BASH_SOURCE[0]}")/lib"
+for _lib in opencode.sh check.sh; do
+  [ -f "$LIBDIR/$_lib" ] || {
+    echo "check.sh: missing $LIBDIR/$_lib — copy the whole scripts/ directory" >&2
+    exit 1
+  }
+done
+source "$LIBDIR/opencode.sh"
+source "$LIBDIR/check.sh"
 
 # The index block lives in MAP.md as `<!-- auto:start index -->`; --check only
 # verifies that its markers are balanced (the freshness comparison was removed:

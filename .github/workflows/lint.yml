@@ -21,6 +21,9 @@ jobs:
       - name: Read-only validator (check.sh --check/--status, removed modes, missing files)
         run: |
           tests/smoke.sh check_readonly check_missing
+      - name: Installed copy (check.sh resolves lib/ from its own path)
+        run: |
+          tests/smoke.sh installed_copy
       - name: Recall (index.sh entries, verdicts, filters, stats)
         run: |
           tests/smoke.sh index_sh index_filters

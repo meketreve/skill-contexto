@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # index.sh — compact, on-demand index of what the project learned (zero tokens to build).
-# Usage: index.sh [--dir PROJECT] [-x] [-n N] [-l] [--brief] [--budget N] [--tag TAG]
+# Usage: index.sh [--dir PROJECT] [-x] [-n N] [-l] [--full] [--brief] [--budget N] [--tag TAG]
 #                 [--since YYYY-MM-DD] [--file PATTERN] [--stats] [--json] [TERM...]
 #   no args   table of contents: entries per file and per section, with verdict counts
 #   TERM...   entries whose WHOLE text (all its lines) matches, ranked by score:
@@ -10,6 +10,7 @@
 #   -x        only entries marked [✗] (tried and rejected)
 #   -l        list every entry (same as a search that matches all), newest first
 #   -n N      cap the listing (default 20; 0 = no cap)
+#   --full    do not cut the summary in the listing (default: 160 bytes, tail kept)
 #   --brief   paste-ready block for a subagent brief: the COMPLETE text of the top
 #             entries within --budget characters (default 2400); the tail of a line
 #             (the consequence) is never the first thing to go
@@ -43,6 +44,7 @@ DIR="."
 REJ=0
 ALL=0
 BRIEF=0
+FULL=0
 JSON=0
 CAP=20
 BUDGET=2400
@@ -60,6 +62,7 @@ while [ $# -gt 0 ]; do
     -x) REJ=1; shift ;;
     -l) ALL=1; shift ;;
     --brief) BRIEF=1; shift ;;
+    --full) FULL=1; shift ;;
     --budget) BUDGET="${2:-2400}"; shift 2 ;;
     --json) JSON=1; shift ;;
     -n) CAP="${2:-20}"; shift 2 ;;
@@ -377,7 +380,7 @@ ranked() {
 }
 
 list_entries() {
-  ranked | awk -F '\t' -v cap="$CAP" '
+  ranked | awk -F '\t' -v cap="$CAP" -v full="$FULL" '
     function cut(s, w,   n, tail) {
       n = length(s)
       if (n <= w) return s
@@ -392,7 +395,7 @@ list_entries() {
       if (cap > 0 && total > cap) next
       d = ($1 == "0000-00-00" ? "          " : $1)
       s = $5; gsub(/\037/, " ", s)
-      printf "%-26s %s  %s\n", $2, d, cut(s, 160) }
+      printf "%-26s %s  %s\n", $2, d, (full ? s : cut(s, 160)) }
     END {
       if (total == 0) print "no entry matches"
       else if (cap > 0 && total > cap) print "… +" (total - cap) " more (-n 0 shows all)"
