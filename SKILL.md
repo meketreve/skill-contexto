@@ -2,7 +2,7 @@
 name: contexto
 description: Project memory for multi-session work: create and maintain .claude/context/ (MAP, STATUS, LEARNINGS, TODO, BUGS), recall recorded learnings before acting or delegating, keep the files within budget, and close with a handoff. Use when starting or resuming a project, before spawning subagents, before /clear or compaction, when a context file contradicts the repo, or when the user asks o que já sabemos / montar ou atualizar contexto / passar o bastão. Skip one-shot edits.
 license: MIT
-version: 2.1.1
+version: 2.2.0
 ---
 
 # Project memory (agent-owned)
@@ -31,7 +31,7 @@ Create each file by copying `templates/<lang>/<file>.md` (PT-BR: `templates/`, E
 ## 2. What goes in each file (judgment)
 
 - `MAP.md`: commands and main flows, only what isn't obvious from names. `STATUS.md`: 2–4 lines of state + next phase with entry point and `→ verify:`. `TODO.md`: only while `active: true` — you own activating it.
-- `LEARNINGS.md`: `- [YYYY-MM-DD] [tag] fact — consequence`; anything tried or decided carries `[✓]` kept / `[✗]` rejected (never delete) / `[↻ date]` superseded. **Write the line when the fact appears** — it is what survives compaction.
+- `LEARNINGS.md`: `- [YYYY-MM-DD] [tag] fact — consequence`; anything tried or decided carries `[✓]` kept / `[✗]` rejected (never delete) / `[↻ date]` superseded. **Write the line when the fact appears** — it is what survives compaction. In a project with lanes, close it with `— via <name>` (subagent: the agent id).
 - `BUGS.md` (tier 3): the literal error message, so grep finds it.
 - Trust: `MAP`/`STATUS` are claims, not truth — verify cited paths when they contradict the repo.
 
@@ -80,7 +80,7 @@ Update incrementally as facts appear (§2); run the full handoff on request, at 
 4. `BUGS.md` (tier 3): literal error message.
 5. `MAP.md`: paths that took >2–3 searches, commands discovered.
 
-Don't commit unless asked. Finish with 3–5 lines: what was updated, next phase.
+In a head+lanes project only the head runs this handoff; a lane closes its own part and reports. Don't commit unless asked. Finish with 3–5 lines: what was updated, next phase.
 
 ## 8. Long-term memory, merge, gc (you do it, verbatim)
 
@@ -92,8 +92,8 @@ Don't commit unless asked. Finish with 3–5 lines: what was updated, next phase
 
 A subagent sees nothing of this conversation and its transcript is not read back — hand memory over explicitly, both ways:
 
-- **Before:** `index.sh` with the task's terms, paste the hits (`--brief` does it), forbid editing `STATUS.md`/`TODO.md`/`MAP.md`, name the entry point `file:line`, ask for findings as `- [date] [tag] [verdict] fact — consequence`. For fan-out, give each subagent its own `memory/<tag>.md`.
-- **After:** promote what holds — LEARNINGS (short/broad), `memory/<tag>.md` + pointer (long), BUGS.md (literal error). A subagent's guess is not a learning until you confirm it.
+- **Before:** `index.sh` with the task's terms, paste the hits (`--brief` does it), forbid editing `STATUS.md`/`TODO.md`/`MAP.md`, name the entry point `file:line`, and ask it to **write** its own findings as `- [date] [tag] [verdict] fact — consequence — via <agent>`. For fan-out, give each subagent its own `memory/<tag>.md`.
+- **After:** read the report, re-run the stated verify, and consolidate **project state** (`STATUS`/`TODO`/`MAP`). The subagent already wrote its own `LEARNINGS`/`BUGS`/`memory` lines; settle conflicts and correct what the verify disproved. A guess without a verify stays a hypothesis in the report — never a `[✓]` line.
 
 Ready-to-paste coordinator contract and PT-BR brief → `reference/agent-integration.md`; full detail → `reference/subagents.md`.
 
@@ -108,3 +108,23 @@ The skill is a directory; there is no installer. Copy `SKILL.md`, `reference/`, 
 Merge into the destination; never delete it first. Update = copy over, keeping files the destination already has that you don't ship.
 
 **The harness can still delete.** The scripts cannot (they only read; a `deny` for recursive `rm` in the harness closes the rest). Add the permission rule and keep `.claude/context/` in git — recipe in `reference/permissions.md`.
+
+## 11. Concurrent sessions: head, lanes, memory ownership
+
+Several chats can share a project. The recommended shape is **one head + N lanes**: the head is the chat the user talks to; each lane owns one area. All may run the same coordinator agent — it is a conversational role, not a config rule.
+
+Identity comes from `crosstalk_status` (`name`, `role`, `goal`, `summary`), stored per project/session and kept across reloads and compaction. Names are unique; `role` should be one of the plugin's pool seeds; `goal` is the lane. Full protocol → [`reference/crosstalk.md`](reference/crosstalk.md); role list → [`reference/roles.md`](reference/roles.md).
+
+Memory ownership (the part this skill enforces):
+
+| File | Who writes |
+|---|---|
+| `STATUS.md`, `TODO.md`, `MAP.md` | only the head |
+| `LEARNINGS.md` | any session/subagent, one appended line, `— via <name>` |
+| `memory/<tag>.md` | the tag owner (one tag, one session) |
+| `BUGS.md` | whoever hit the bug, literal error |
+
+- Leases and presence are ephemeral: never write them to context. Claim exact paths before mutating code; claim a context file only while a dispute is real.
+- Opening a lane is a human action: the head writes the first-message prompt (identity + brief + memory rules) and the user opens the chat with it. There is no spawn tool by design.
+- The head closes the project: re-runs the lane's verify, promotes what changed `STATUS`/`TODO`, releases claims. A lane closes its own part and answers with diff + verify + findings; it never rewrites shared state.
+- Subagent or peer? Short, disposable, no prior context → subagent. A lane with long context that keeps going → peer (`send`/`continue`).

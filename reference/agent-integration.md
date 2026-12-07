@@ -1,9 +1,6 @@
 # Using the skill from a coordinator agent
 
-A coordinator owns the project context; subagents borrow it. The coordinator is the only
-agent that writes `STATUS.md`, `TODO.md` and `MAP.md`, and the only one that decides what
-becomes a learning. A subagent starts empty, so any knowledge it produces dies with it
-unless the coordinator promotes it.
+A coordinator owns the project's **state** (`STATUS.md`, `TODO.md`, `MAP.md`); subagents and peer sessions borrow it. Every session and subagent writes its own findings (`LEARNINGS.md`, `BUGS.md`, `memory/<tag>.md`); the coordinator verifies and consolidates what becomes state. A subagent starts empty, so the brief still has to carry the memory that matters.
 
 ## Session start
 
@@ -37,36 +34,37 @@ Contexto já registrado (não re-explore; pode estar desatualizado — confira n
 <saída do contexto_brief/index.sh, ou "nada registrado">
 
 Tarefa: <um parágrafo, com o ponto de entrada arquivo:linha>
+Lane: <role> · <goal>
+Arquivos que você pode editar: <lista exata>
+Fora do escopo: <o que não tocar>
 
 Restrições:
-- não edite .claude/context/STATUS.md, TODO.md nem MAP.md — o coordenador é dono deles
+- não edite .claude/context/STATUS.md, TODO.md nem MAP.md — o head é dono deles
 - LEARNINGS.md é o arquivo quente; memory/<tag>.md é o frio. Antes de grepar no escuro,
   use o recall (contexto_recall/index.sh); erro literal continua sendo grep em BUGS.md
-- no fim relate o que mudou (arquivo:linha), o que verificou (comando + resultado) e achados
-  como: - [YYYY-MM-DD] [tag] [✓|✗] fato — consequência
-- achado que custou mais de uma tentativa: grave você mesmo em
-  .claude/context/memory/<tag>.md
+- escreva seus achados você mesmo, fechando a linha com `— via <name>` (subagente: id do agente)
+- claim antes de editar; renew se demorar; release ao terminar (quando houver crosstalk)
+- no fim responda com: arquivos:linha, comando + resultado do verify, achados
 ```
+
+For a peer session, the same skeleton plus `Lane` and the exact file list; the protocol is in
+[`crosstalk.md`](crosstalk.md).
 
 ## After it returns
 
-Read the final message, not the transcript. Confirm before promoting:
+Read the final message, not the transcript. The subagent already wrote its own lines; verify before treating them as project state:
 
-- short/broad fact -> one line in `LEARNINGS.md`;
-- long topic or a tag past ~6 lines -> `memory/<tag>.md` plus one pointer in
-  `LEARNINGS.md`;
-- literal error / broken build / reported bug -> a block in `BUGS.md`;
-- a rejected approach keeps `[✗]` forever: it is what stops the next session from trying it
-  again.
+- re-run the stated verify; correct or mark what it disproved;
+- short/broad fact -> keep its `LEARNINGS.md` line (or add one);
+- long topic or a tag past ~6 lines -> its own `memory/<tag>.md` plus one pointer;
+- literal error / broken build / reported bug -> its `BUGS.md` block;
+- a rejected approach keeps `[✗]` forever.
 
-A subagent's guess is not a learning until the coordinator confirms it.
+A guess without a verify is a hypothesis, not a `[✓]` learning.
 
 ## Fan-out without collisions
 
-Parallel subagents appending to `LEARNINGS.md` interleave lines. In parallel, give each
-subagent its own `memory/<tag>.md` and let the coordinator merge the pointers, or ask them
-to report only and write nothing. Only the coordinator closes the session: a subagent never
-rewrites `STATUS.md`, activates `TODO.md` or trims a budget.
+Parallel workers appending to `LEARNINGS.md` interleave lines. In parallel, give each one its own `memory/<tag>.md`; the one-line `LEARNINGS` append is still allowed, and the coordinator settles interleaved or contradictory lines. Only the head writes `STATUS.md`, `TODO.md` and `MAP.md`: a lane or subagent never rewrites them, activates `TODO.md` or trims a budget.
 
 ## Close
 
@@ -84,10 +82,24 @@ the end of a multi-step task:
 7. After `check: ok`, set `checked:` to today's date in each context file yourself (the check
    never writes). Update `updated:` only on files whose content you actually changed.
 
+## Concurrent sessions: head + lanes
+
+Several chats can share one project. The shape is **one head + N lanes**: the head is the chat the user talks to; each lane owns an area. All may run the coordinator agent; the role is conversational, not config. Full protocol, message kinds, leases and close → [`crosstalk.md`](crosstalk.md); role list → [`roles.md`](roles.md).
+
+- **Identity**: declare once with `crosstalk_status` (name, role from the pool, goal = lane, one-line summary). The declaration persists per project/session; names are unique.
+- **Before editing or delegating**: `crosstalk_peers { overlap: ["exact/path"] }`, then `crosstalk_claim` on the exact paths. Renew while working, release when done; a refusal names the holder — wait or coordinate, never force silently.
+- **Memory ownership**: only the head writes `STATUS`/`TODO`/`MAP`; any session or subagent writes `LEARNINGS`, `BUGS` and its own `memory/<tag>.md`, with `— via <name>`; claim a context file only while a dispute is real.
+- **Opening a lane is a human action**: the head writes the first-message prompt (identity + brief + memory rules) and the user opens the chat with it. There is no spawn tool by design.
+- **Closing**: a lane answers with diff + verify + findings and releases its claims; the head re-runs the verify, consolidates state and releases what is left.
+- **Subagent or peer?** Short, disposable, no prior context → subagent. A lane with long context that keeps going → peer (`send`/`continue`).
+
+Leases and presence are ephemeral: never write them to `LEARNINGS.md`, `memory/` or `BUGS.md`. Only sessions on the same app server see each other (tabs of one instance). Without the plugin, keep the normal flow.
+
 ## Anti-patterns
 
 - Delegating without recall and without the forbidden-file list.
-- Letting a subagent edit `STATUS.md`, `TODO.md` or `MAP.md`.
+- Letting a subagent or lane edit `STATUS.md`, `TODO.md` or `MAP.md`.
+- Repeating the whole crosstalk protocol in a peer brief instead of pointing to `reference/crosstalk.md`.
 - Recreating the files or re-stamping `updated:` on every session "to be safe".
 - Trusting `STATUS.md`/`MAP.md` over the code.
 - Reading `memory/*.md` whole instead of searching it.

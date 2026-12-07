@@ -8,7 +8,7 @@ For the full coordinator contract (session start, recall before delegating, prom
 
 1. Turn the task into search terms and run `<skill-dir>/scripts/index.sh --dir PROJECT TERM...` — the task's nouns, the file it touches, the library involved. Paste the hits into the brief.
 2. Say which context files the subagent must not edit (`STATUS.md`, `TODO.md`, `MAP.md` belong to the parent, which holds the whole session).
-3. Ask for the findings in entry format in the final message, so the parent can judge and promote them.
+3. Ask it to **write** its findings in entry format itself, and to repeat them in the final message.
 
 Brief template — trim, don't decorate:
 
@@ -23,13 +23,13 @@ Constraints:
 - .claude/context/LEARNINGS.md is the hot file, .claude/context/memory/<tag>.md is cold;
   run scripts/index.sh <term> before grepping blind, and grep BUGS.md on the error text
 - report what you changed (file:line), what you verified (command + result), and findings as
-  `- [YYYY-MM-DD] [tag] [✓|✗] fact — consequence`; write the ones that cost more than one
-  attempt to .claude/context/memory/<tag>.md yourself
+  `- [YYYY-MM-DD] [tag] [✓|✗] fact — consequence — via <agent>`; write them yourself —
+  a long topic goes to .claude/context/memory/<tag>.md, a literal error to BUGS.md
 ```
 
 ## After it returns
 
-Read the final message, not the transcript. Promote each finding: a line in `LEARNINGS.md` for something broad or short, `memory/<tag>.md` plus a pointer for anything long, a `BUGS.md` block when it meets the rule (literal error message). Discard the rest — a subagent's guesses are not learnings until the parent confirms them.
+Read the final message, not the transcript. The subagent already wrote its own lines: keep a `LEARNINGS.md` line for something broad or short, its own `memory/<tag>.md` plus a pointer for anything long, a `BUGS.md` block when it meets the rule (literal error). Re-run the stated verify and correct what it disproved — a guess without a verify is not a learning.
 
 ## Hooks that make it automatic
 

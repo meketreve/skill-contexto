@@ -65,7 +65,7 @@ Detail in `reference/carriers.md`.
 
 ## Using from a coordinator
 
-`reference/agent-integration.md` has the contract: session start, recall with the task's terms before spawning a subagent, the PT-BR brief template, promotion of the subagent's findings, and the close/handoff. In opencode the plugin also exposes `contexto_recall` and `contexto_brief`, so the coordinator does not build a Windows/WSL path by hand; `contexto_status` and `contexto_check` cover the read-only hygiene.
+`reference/agent-integration.md` has the contract: session start, recall with the task's terms before spawning or briefing, the PT-BR brief template, memory ownership between head and lanes, and the close/handoff. `reference/crosstalk.md` covers the head+lanes protocol when several chats share the project; `reference/roles.md` lists the role seeds. In opencode the plugin also exposes `contexto_recall` and `contexto_brief`, so the coordinator does not build a Windows/WSL path by hand; `contexto_status` and `contexto_check` cover the read-only hygiene.
 
 No harness at all? The skill is pure bash + markdown. Clone it anywhere and use `check.sh`/`index.sh` directly.
 
@@ -88,6 +88,8 @@ reference/carriers.md # CLAUDE.md imports, AGENTS.md bundle, opencode.json instr
 reference/hooks.md    # optional hooks: git (recommended) + agent hooks incl. compaction (opt-in)
 reference/subagents.md # handing memory to a subagent, and taking its findings back
 reference/agent-integration.md # coordinator contract + PT-BR subagent brief template
+reference/crosstalk.md # head + lanes: identity, memory ownership, leases, briefs, close
+reference/roles.md    # 10 default roles + the 46-seed pool
 reference/permissions.md # deny rules so the harness itself cannot delete (opencode + Claude Code)
 commands/context.md + contexto.md  # /context + /contexto for opencode (aliases, keep in sync)
 plugins/opencode/     # opencode V2 plugin: recall, budget, compaction, native contexto_* tools
