@@ -25,4 +25,4 @@ description: Create or refresh lean project context in 3 tiers (MAP/STATUS/TODO/
 
 ## Uso contínuo (não bootstrap)
 
-Antes de delegar, rode `index.sh --brief TERM...` e cole o bloco no brief; na volta, confirme e promova os achados; no fechamento, `check.sh --quiet`. O contrato completo está em `reference/agent-integration.md`. No opencode, o plugin expõe `contexto_recall`, `contexto_brief`, `contexto_status` e `contexto_check`.
+Antes de delegar, rode `index.sh --brief TERM...` e cole o bloco no brief; na volta, confirme o verify e consolide o estado — a linha de memória quem escreve é quem achou; no fechamento, `check.sh --quiet`. O contrato completo está em `reference/agent-integration.md`. No opencode, o plugin expõe `contexto_recall`, `contexto_brief`, `contexto_status` e `contexto_check`.
