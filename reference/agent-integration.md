@@ -89,7 +89,7 @@ Several chats can share one project. The shape is **one head + N lanes**: the he
 - **Identity**: declare once with `crosstalk_status` (name, role from the pool, goal = lane, one-line summary). The declaration persists per project/session; names are unique.
 - **Before editing or delegating**: `crosstalk_peers { overlap: ["exact/path"] }`, then `crosstalk_claim` on the exact paths. Renew while working, release when done; a refusal names the holder — wait or coordinate, never force silently.
 - **Memory ownership**: only the head writes `STATUS`/`TODO`/`MAP`; any session or subagent writes `LEARNINGS`, `BUGS` and its own `memory/<tag>.md`, with `— via <name>`; claim a context file only while a dispute is real.
-- **Opening a lane is a human action**: the head writes the first-message prompt (identity + brief + memory rules) and the user opens the chat with it. There is no spawn tool by design.
+- **Opening a lane**: the head may spawn one with `crosstalk_spawn` (prompt + name/role/goal); the session runs on its own turn and its tab opens in the background. A human can still open one by hand with the same prompt. `crosstalk_close` ends a lane by id or name and releases its leases.
 - **Closing**: a lane answers with diff + verify + findings and releases its claims; the head re-runs the verify, consolidates state and releases what is left.
 - **Subagent or peer?** Short, disposable, no prior context → subagent. A lane with long context that keeps going → peer (`send`/`continue`).
 

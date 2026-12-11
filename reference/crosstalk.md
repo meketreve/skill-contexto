@@ -10,11 +10,24 @@ Coordination state is **not** project memory: presence, leases and messages neve
 - **One head + N lanes.** The head is the chat the user talks to; each lane owns one area
   (a folder, a subsystem, a feature). All may run the same coordinator agent — the role is
   conversational, not a config rule.
-- **The user opens lanes, not the agent.** The head writes the first-message prompt and the
-  user pastes it into a new chat. There is no spawn tool by design: a session created by an
-  API still needs the same prompt to know which lane it is, so the human step is the cheap one.
+- **The head opens lanes.** `crosstalk_spawn { prompt, name, role, goal }` creates a session
+  in the project, declares its identity and sends the prompt as the first message; the tab
+  opens in the background, so the head keeps its own turn. A human can still open one by hand
+  (new chat, same prompt). `crosstalk_close { session }` ends a lane by id or name and
+  releases the leases it still held.
 - Lanes may talk to each other and to the head. The head is the merge point for project
   state, not a gatekeeper for memory.
+
+## Spawning a lane
+
+```text
+crosstalk_spawn { prompt: "<brief>", name: "Hudson", role: "designer", goal: "HUD" }
+```
+
+The first prompt is the lane's brief: task, entry point, files it owns, gate. `name` must be
+free on the channel; a taken one is refused before the session is created. The tab opens in
+the background (no focus steal). End it with `crosstalk_close { session: "Hudson" }`; the
+tool refuses to close your own session or the session that spawned you.
 
 ## Identity
 
@@ -63,7 +76,7 @@ Arquivos que você pode editar: <lista exata>        ← é o writeScope do clai
 Fora do escopo: <o que não tocar>
 
 Restrições:
-- declare-se com crosstalk_status antes de começar
+- declare-se com crosstalk_status antes de começar (se você foi spawnado, a identidade já existe; atualize o summary)
 - claim antes de editar; renew se demorar; release ao terminar
 - não edite STATUS/TODO/MAP; LEARNINGS é linha única; sua tag é memory/<tag>.md
 - no fim responda com: arquivos:linha, comando + resultado do verify, achados
@@ -100,6 +113,8 @@ The full PT-BR template lives in [`agent-integration.md`](agent-integration.md).
    project state into `STATUS`/`TODO`, settles `LEARNINGS` conflicts, releases leftover claims.
 3. Dead lane: an expired claim is free game; the head marks the `TODO` line as blocked and
    notes it in `STATUS`.
+4. Ended lane: `crosstalk_close { session }` removes it and releases its leases — close a
+   lane when its work is merged, not to free a name.
 
 ## Subagent or peer?
 

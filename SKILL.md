@@ -2,7 +2,7 @@
 name: contexto
 description: Project memory for multi-session work: create and maintain .claude/context/ (MAP, STATUS, LEARNINGS, TODO, BUGS), recall recorded learnings before acting or delegating, keep the files within budget, and close with a handoff. Use when starting or resuming a project, before spawning subagents, before /clear or compaction, when a context file contradicts the repo, or when the user asks o que já sabemos / montar ou atualizar contexto / passar o bastão. Skip one-shot edits.
 license: MIT
-version: 2.2.0
+version: 2.3.0
 ---
 
 # Project memory (agent-owned)
@@ -125,6 +125,6 @@ Memory ownership (the part this skill enforces):
 | `BUGS.md` | whoever hit the bug, literal error |
 
 - Leases and presence are ephemeral: never write them to context. Claim exact paths before mutating code; claim a context file only while a dispute is real.
-- Opening a lane is a human action: the head writes the first-message prompt (identity + brief + memory rules) and the user opens the chat with it. There is no spawn tool by design.
+- The head opens lanes with `crosstalk_spawn` (prompt + name/role/goal): the new session runs on its own turn and its tab opens in the background. A human can still open one by hand with the same prompt. `crosstalk_close` ends a lane by id or name and releases its leases.
 - The head closes the project: re-runs the lane's verify, promotes what changed `STATUS`/`TODO`, releases claims. A lane closes its own part and answers with diff + verify + findings; it never rewrites shared state.
 - Subagent or peer? Short, disposable, no prior context → subagent. A lane with long context that keeps going → peer (`send`/`continue`).
